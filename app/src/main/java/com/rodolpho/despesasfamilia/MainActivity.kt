@@ -629,6 +629,12 @@ class MainActivity : Activity() {
 
     private fun readBackup(text: String): BackupData {
         val root = JSONObject(text)
+        val rootKeys = mutableSetOf<String>()
+        val keyIterator = root.keys()
+        while (keyIterator.hasNext()) rootKeys.add(keyIterator.next())
+        if (!FinanceMath.hasRecognizedBackupKeys(rootKeys)) {
+            throw IllegalArgumentException("O arquivo JSON não contém dados reconhecidos de backup.")
+        }
         val schemaValue = root.opt("schemaVersion")
         val schemaVersion = when {
             !root.has("schemaVersion") || root.isNull("schemaVersion") -> null
