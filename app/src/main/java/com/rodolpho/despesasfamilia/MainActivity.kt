@@ -638,7 +638,9 @@ class MainActivity : Activity() {
         val schemaValue = root.opt("schemaVersion")
         val schemaVersion = when {
             !root.has("schemaVersion") || root.isNull("schemaVersion") -> null
-            schemaValue is Number && schemaValue.toDouble() % 1.0 == 0.0 -> schemaValue.toInt()
+            schemaValue is Number && schemaValue.toDouble().isFinite() &&
+                schemaValue.toDouble() % 1.0 == 0.0 &&
+                schemaValue.toDouble() in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() -> schemaValue.toInt()
             else -> throw IllegalArgumentException("Versão do backup inválida")
         }
         if (!FinanceMath.isSupportedBackupSchema(schemaVersion)) {
