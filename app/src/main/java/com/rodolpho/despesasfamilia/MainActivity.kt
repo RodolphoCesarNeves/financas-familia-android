@@ -797,7 +797,7 @@ class MainActivity : Activity() {
         val payload = backupJson().toString(2)
         backupExecutor.execute {
             val result = runCatching {
-                val output = contentResolver.openOutputStream(uri, "wt") ?: error("Não foi possível abrir o arquivo para gravação")
+                val output = contentResolver.openOutputStream(uri, "rwt") ?: error("Não foi possível abrir o arquivo para gravação")
                 output.use { stream -> OutputStreamWriter(stream, Charsets.UTF_8).use { it.write(payload); it.flush() } }
             }
             if (showToast || result.isFailure || onComplete != null) runOnUiThread {
