@@ -75,6 +75,12 @@ data class ReportRow(
 )
 
 object FinanceMath {
+    const val CURRENT_BACKUP_SCHEMA = 2
+
+    /** Missing version means a legacy backup; reject invalid and newer unknown schemas. */
+    fun isSupportedBackupSchema(version: Int?): Boolean =
+        version == null || version in 1..CURRENT_BACKUP_SCHEMA
+
     private val brlWithComma = Regex("^(?:[0-9]+|[0-9]{1,3}(?:\\.[0-9]{3})+)(?:,[0-9]{1,2})?$")
     private val decimalOrWhole = Regex("^[0-9]+(?:\\.[0-9]{1,2})?$")
     private val groupedThousands = Regex("^[0-9]{1,3}(?:\\.[0-9]{3})+$")
