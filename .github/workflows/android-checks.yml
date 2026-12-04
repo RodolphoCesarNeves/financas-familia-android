@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest validation for each branch.
+concurrency:
+  group: android-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
