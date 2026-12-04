@@ -4,7 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class FinanceMathTest {\n    @Test
+class FinanceMathTest {
+    @Test
     fun backupSchemaAcceptsLegacyAndKnownVersionsButRejectsInvalidOrFutureVersions() {
         assertEquals(true, FinanceMath.isSupportedBackupSchema(null))
         assertEquals(true, FinanceMath.isSupportedBackupSchema(1))
