@@ -704,8 +704,14 @@ class MainActivity : Activity() {
                         .putString(extraUsersPreference, JSONArray().apply { users.forEach { put(it) } }.toString())
                         .putString(categoriesPreference, JSONArray().apply { cats.forEach { put(it) } }.toString())
                         .apply()
-                    onSuccess?.invoke()
-                    if (writeBack) writeBackupToDrive(uri, showToast = true)
+                    if (writeBack) {
+                        writeBackupToDrive(uri, showToast = true) { success ->
+                            if (success) onSuccess?.invoke()
+                            else toast("Os dados foram importados, mas o arquivo não pôde ser atualizado. Ele não foi vinculado como backup.")
+                        }
+                    } else {
+                        onSuccess?.invoke()
+                    }
                     toast(if (initial.conflicts.isEmpty()) "Importação/sincronização concluída. Dados mesclados." else "Sincronização concluída com as escolhas de conflito.")
                     render()
                     return
