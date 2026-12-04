@@ -859,7 +859,7 @@ class MainActivity : Activity() {
             canvasPage.drawRect(headerRect, headerFill)
             canvasPage.drawText("DATA", colDate + 4f, y + 4f, whitePaint)
             canvasPage.drawText("DESCRIÇÃO / DETALHES", colDescription + 4f, y + 4f, whitePaint)
-            canvasPage.drawText("CATEGORIA", colCategory + 4f, y + 4f, whitePaint)
+            canvasPage.drawText("CATEGORIA / PARC.", colCategory + 4f, y + 4f, whitePaint)
             canvasPage.drawText("PAGO POR", colPayer + 4f, y + 4f, whitePaint)
             canvasPage.drawText("VALOR", colValue + 6f, y + 4f, whitePaint)
             canvasPage.drawText("STATUS", colStatus + 2f, y + 4f, whitePaint)
@@ -898,9 +898,10 @@ class MainActivity : Activity() {
             val status = when { expense.isPaid -> "PAGO"; expense.isArrears -> "ATRASO"; else -> "ABERTO" }
             canvasPage.drawText(fitText(date, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
             canvasPage.drawText(fitText(expense.title, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
-            val detail = if (expense.kind == "Terceiro") "Deve: ${expense.debtor}" else "${expense.kind} · ${expense.category.ifBlank { "Sem categoria" }}"
+            val detail = when (expense.kind) { "Terceiro" -> "Devedor: ${expense.debtor.ifBlank { "Não informado" }}"; "Exclusiva" -> "Exclusiva: ${expense.debtor.ifBlank { "Não informado" }}"; else -> expense.kind }
             canvasPage.drawText(fitText(detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(installment, smallPaint, 80f), colCategory + 4f, y + 1f, smallPaint)
+            canvasPage.drawText(fitText(expense.category.ifBlank { "Sem categoria" }, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
+            canvasPage.drawText(fitText(installment, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
             canvasPage.drawText(fitText(expense.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
             val amountText = money(expense.amount)
             val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
