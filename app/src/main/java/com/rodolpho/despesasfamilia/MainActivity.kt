@@ -139,6 +139,7 @@ class MainActivity : Activity() {
         if (users.none { it.equals(cleanName, true) }) users.add(cleanName)
         val array = JSONArray().apply { users.forEach { put(it) } }
         prefs.edit().putString(extraUsersPreference, array.toString()).apply()
+        updateLinkedBackup()
         return true
     }
 
@@ -168,6 +169,13 @@ class MainActivity : Activity() {
         if ((0 until saved.length()).any { saved.optString(it).equals(clean, true) }) return
         saved.put(clean)
         prefs.edit().putString(categoriesPreference, saved.toString()).apply()
+        updateLinkedBackup()
+    }
+
+    private fun updateLinkedBackup() {
+        prefs.getString(driveBackupPreference, null)?.let { savedUri ->
+            runCatching { Uri.parse(savedUri) }.getOrNull()?.let { writeBackupToDrive(it, showToast = false) }
+        }
     }
 
     private fun label(text: String, size: Float = 15f, color: Int = Color.BLACK, bold: Boolean = false): TextView = TextView(this).apply {
