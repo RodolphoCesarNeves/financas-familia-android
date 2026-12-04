@@ -801,8 +801,9 @@ class MainActivity : Activity() {
     }
 
     private fun reportPdf(): ByteArray {
-        val rows = expenses().sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) })
-        val totals = FinanceMath.debtTotals(rows)
+        val expenseRows = expenses()
+        val rows = FinanceMath.reportRows(expenseRows)
+        val totals = FinanceMath.debtTotals(expenseRows)
         val pageWidth = 595
         val pageHeight = 842
         val margin = 34f
@@ -835,9 +836,9 @@ class MainActivity : Activity() {
                 y += 25f
                 canvasPage.drawText("Relatório mensal detalhado de despesas", margin, y, smallPaint)
                 y += 18f
-                val paid = rows.filter { it.isPaid }.sumOf { it.amount }
-                val open = rows.filterNot { it.isPaid }.sumOf { it.amount }
-                canvasPage.drawText("Registros: ${rows.size}     Pago: ${money(paid)}     Em aberto: ${money(open)}", margin, y, sectionPaint)
+                val paid = expenseRows.filter { it.isPaid }.sumOf { it.amount }
+                val open = expenseRows.filterNot { it.isPaid }.sumOf { it.amount }
+                canvasPage.drawText("Registros: ${expenseRows.size}     Pago: ${money(paid)}     Em aberto: ${money(open)}", margin, y, sectionPaint)
                 y += 15f
                 canvasPage.drawText("Anny deve: ${money(totals.annyOwes)}     Rodolpho deve: ${money(totals.rodolphoOwes)}", margin, y, bodyPaint)
                 y += 13f
@@ -893,24 +894,20 @@ class MainActivity : Activity() {
             val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
             canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
 
-            val date = FinanceMath.formatPurchaseDate(expense.purchaseDate)
-            val installment = if (expense.totalInstallments > 1) "Parc. ${expense.installmentNumber}/${expense.totalInstallments}" else "À vista"
-            val status = when { expense.isPaid -> "PAGO"; expense.isArrears -> "ATRASO"; else -> "ABERTO" }
-            canvasPage.drawText(fitText(date, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
-            canvasPage.drawText(fitText(expense.title, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
-            val detail = when (expense.kind) { "Terceiro" -> "Devedor: ${expense.debtor.ifBlank { "Não informado" }}"; "Exclusiva" -> "Exclusiva: ${expense.debtor.ifBlank { "Não informado" }}"; else -> expense.kind }
-            canvasPage.drawText(fitText(detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(expense.category.ifBlank { "Sem categoria" }, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
-            canvasPage.drawText(fitText(installment, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(expense.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
-            val amountText = money(expense.amount)
+            canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
+            canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
+            canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
+            canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
+            canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
+            canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
+            val amountText = money(row.amountCents)
             val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
             canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
             val statusPaint = android.graphics.Paint(smallPaint).apply {
-                color = when { expense.isPaid -> green; expense.isArrears -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
+                color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
-            canvasPage.drawText(fitText(status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
+            canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
             y += rowHeight
         }
         if (rows.isEmpty()) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
