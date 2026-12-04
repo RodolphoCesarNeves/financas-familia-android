@@ -687,9 +687,6 @@ class MainActivity : Activity() {
             val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado.")
             val fileData = readBackup(raw)
-            if (fileData.months.isEmpty() && fileData.users.isEmpty() && fileData.categories.isEmpty()) {
-                throw IllegalArgumentException("O JSON não contém dados de despesas, usuários ou categorias.")
-            }
             val appData = localBackupData()
             val initial = FinanceMath.mergeBackupMonths(appData.months, fileData.months)
             val choices = mutableMapOf<String, BackupConflictChoice>()
