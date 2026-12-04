@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         }.toMutableList()
     }
 
-    private fun save(list: List<Expense>, m: Int = month, y: Int = year, updateBackup: Boolean = false) {
+    private fun save(list: List<Expense>, m: Int = month, y: Int = year, updateBackup: Boolean = true) {
         val a = JSONArray()
         list.forEach { e -> a.put(encodeExpense(e)) }
         prefs.edit().putString(key(m, y), a.toString()).apply()
@@ -674,7 +674,7 @@ class MainActivity : Activity() {
         return BackupData(months, additionalUsers(), categories())
     }
 
-    private fun syncBackup(uri: Uri, writeBack: Boolean) {
+    private fun syncBackup(uri: Uri, writeBack: Boolean, onSuccess: (() -> Unit)? = null) {
         try {
             val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado.")
@@ -691,7 +691,7 @@ class MainActivity : Activity() {
                     merged.months.forEach { (monthKey, expenses) ->
                         val m = monthKey.substring(5, 7).toInt()
                         val y = monthKey.substring(0, 4).toInt()
-                        save(expenses, m, y)
+                        save(expenses, m, y, updateBackup = false)
                     }
                     val users = (appData.users + fileData.users).distinctBy { it.lowercase(Locale.ROOT) }
                     val cats = (appData.categories + fileData.categories).distinctBy { it.lowercase(Locale.ROOT) }
@@ -699,6 +699,7 @@ class MainActivity : Activity() {
                         .putString(extraUsersPreference, JSONArray().apply { users.forEach { put(it) } }.toString())
                         .putString(categoriesPreference, JSONArray().apply { cats.forEach { put(it) } }.toString())
                         .apply()
+                    onSuccess?.invoke()
                     if (writeBack) writeBackupToDrive(uri, showToast = true)
                     toast(if (initial.conflicts.isEmpty()) "Importação/sincronização concluída. Dados mesclados." else "Sincronização concluída com as escolhas de conflito.")
                     render()
@@ -732,20 +733,24 @@ class MainActivity : Activity() {
                     val access = persistUriPermission(data)
                     if (!access.canRead) throw SecurityException("O seletor não concedeu leitura persistente.")
                     if (!access.canWrite) throw SecurityException("O seletor concedeu somente leitura. Escolha um arquivo/local com permissão de gravação.")
-                    val old = prefs.getString(driveBackupPreference, null)
-                    prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
-                    if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
-                    render()
-                    syncBackup(uri, writeBack = true)
+                    syncBackup(uri, writeBack = true) {
+                        val old = prefs.getString(driveBackupPreference, null)
+                        prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                        render()
+                    }
                 }
                 REQUEST_CREATE_BACKUP -> {
                     val access = persistUriPermission(data)
                     if (!access.canRead || !access.canWrite) throw SecurityException("Não foi possível obter permissão permanente de leitura e gravação.")
                     val old = prefs.getString(driveBackupPreference, null)
-                    prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
-                    if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
-                    writeBackupToDrive(uri, showToast = true)
-                    render()
+                    writeBackupToDrive(uri, showToast = true) { success ->
+                        if (success) {
+                            prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                            if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                            render()
+                        }
+                    }
                 }
                 REQUEST_IMPORT_BACKUP -> syncBackup(uri, writeBack = false)
                 REQUEST_EXPORT_BACKUP -> {
@@ -780,15 +785,18 @@ class MainActivity : Activity() {
         runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
     }
 
-    private fun writeBackupToDrive(uri: Uri, showToast: Boolean) {
+    private fun writeBackupToDrive(uri: Uri, showToast: Boolean, onComplete: ((Boolean) -> Unit)? = null) {
         val payload = backupJson().toString(2)
         backupExecutor.execute {
             val result = runCatching {
                 val output = contentResolver.openOutputStream(uri, "wt") ?: error("Não foi possível abrir o arquivo para gravação")
                 output.use { stream -> OutputStreamWriter(stream, Charsets.UTF_8).use { it.write(payload); it.flush() } }
             }
-            if (showToast || result.isFailure) runOnUiThread {
-                toast(if (result.isSuccess) "Backup de sincronização atualizado." else "Falha ao atualizar o backup: ${result.exceptionOrNull()?.message ?: "sem permissão de gravação"}.")
+            if (showToast || result.isFailure || onComplete != null) runOnUiThread {
+                if (showToast || result.isFailure) {
+                    toast(if (result.isSuccess) "Backup de sincronização atualizado." else "Falha ao atualizar o backup: ${result.exceptionOrNull()?.message ?: "sem permissão de gravação"}.")
+                }
+                onComplete?.invoke(result.isSuccess)
             }
         }
     }
