@@ -6,6 +6,17 @@ import org.junit.Test
 
 class FinanceMathTest {
     @Test
+    fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("extra_users")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("expense_categories")))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(emptySet()))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(setOf("random", "metadata")))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(setOf("2026-13")))
+    }
+
+    @Test
     fun backupSchemaAcceptsLegacyAndKnownVersionsButRejectsInvalidOrFutureVersions() {
         assertEquals(true, FinanceMath.isSupportedBackupSchema(null))
         assertEquals(true, FinanceMath.isSupportedBackupSchema(1))
