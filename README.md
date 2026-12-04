@@ -8,8 +8,11 @@ Aplicativo Android para controlar despesas do casal, do filho e de outros devedo
 - Despesas compartilhadas, do filho, exclusivas e de terceiros.
 - Categorias sugeridas e personalizadas, com ícones por categoria.
 - Parcelas exatas em centavos, histórico de pagamentos e saldo líquido entre o casal.
+- Edição de despesa e parcelas futuras, data de compra e pagamento de fatura em lote.
+- PDF mensal para salvar ou compartilhar e ícones por categoria ou descrição.
 - Despesas não pagas carregadas para os meses seguintes como atrasos.
-- Backup opcional no Drive através do seletor de arquivos Android.
+- Exportação, importação e sincronização JSON por mesclagem, com escolha de versão em caso de conflito.
+- Arquivo JSON selecionável no armazenamento local ou no Google Drive pelo seletor do Android.
 
 ## Compilar e testar
 

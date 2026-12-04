@@ -2,11 +2,13 @@ package com.rodolpho.despesasfamilia
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -16,9 +18,20 @@ import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
 import java.io.OutputStreamWriter
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    companion object {
+        private const val REQUEST_LINK_BACKUP = 201
+        private const val REQUEST_IMPORT_BACKUP = 202
+        private const val REQUEST_EXPORT_BACKUP = 203
+        private const val REQUEST_CREATE_BACKUP = 204
+        private const val REQUEST_SAVE_REPORT = 205
+    }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
     private val canvas = Color.rgb(244, 248, 246)
@@ -36,6 +49,7 @@ class MainActivity : Activity() {
     private var month = Calendar.getInstance().get(Calendar.MONTH) + 1
     private var year = Calendar.getInstance().get(Calendar.YEAR)
     private lateinit var content: LinearLayout
+    private var pendingReport: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,20 +99,30 @@ class MainActivity : Activity() {
                     category = o.getString("category"), installmentAmount = legacyInstallment,
                     remaining = remaining, totalAmount = o.optLong("totalAmount", migratedTotal),
                     installmentNumber = o.optInt("installmentNumber", 1), totalInstallments = o.optInt("totalInstallments", remaining),
-                    isPaid = o.optBoolean("isPaid", false), isArrears = o.optBoolean("isArrears", false)
+                    isPaid = o.optBoolean("isPaid", false), isArrears = o.optBoolean("isArrears", false),
+                    purchaseDate = o.optString("purchaseDate", "${y}-${m.toString().padStart(2, '0')}-01"),
+                    seriesId = o.optString("seriesId", o.getString("id"))
                 )
             } catch (_: Exception) { null }
         }.toMutableList()
     }
 
-    private fun save(list: List<Expense>, m: Int = month, y: Int = year) {
+    private fun save(list: List<Expense>, m: Int = month, y: Int = year, updateBackup: Boolean = false) {
         val a = JSONArray()
-        list.forEach { e -> a.put(JSONObject().put("id", e.id).put("title", e.title).put("amount", e.amount).put("kind", e.kind).put("payer", e.payer).put("debtor", e.debtor).put("category", e.category).put("installmentAmount", e.installmentAmount).put("remaining", e.remaining).put("totalAmount", e.totalAmount).put("installmentNumber", e.installmentNumber).put("totalInstallments", e.totalInstallments).put("isPaid", e.isPaid).put("isArrears", e.isArrears)) }
+        list.forEach { e -> a.put(encodeExpense(e)) }
         prefs.edit().putString(key(m, y), a.toString()).apply()
-        prefs.getString(driveBackupPreference, null)?.let { savedUri ->
+        if (updateBackup) prefs.getString(driveBackupPreference, null)?.let { savedUri ->
             runCatching { Uri.parse(savedUri) }.getOrNull()?.let { writeBackupToDrive(it, showToast = false) }
         }
     }
+
+    private fun encodeExpense(e: Expense) = JSONObject()
+        .put("id", e.id).put("seriesId", e.seriesId).put("title", e.title).put("amount", e.amount)
+        .put("kind", e.kind).put("payer", e.payer).put("debtor", e.debtor).put("category", e.category)
+        .put("installmentAmount", e.installmentAmount).put("remaining", e.remaining)
+        .put("totalAmount", e.totalAmount).put("installmentNumber", e.installmentNumber)
+        .put("totalInstallments", e.totalInstallments).put("isPaid", e.isPaid)
+        .put("isArrears", e.isArrears).put("purchaseDate", e.purchaseDate)
 
     private fun additionalUsers(): MutableList<String> {
         val values = runCatching { JSONArray(prefs.getString(extraUsersPreference, "[]")) }.getOrElse { JSONArray() }
@@ -115,7 +139,6 @@ class MainActivity : Activity() {
         if (users.none { it.equals(cleanName, true) }) users.add(cleanName)
         val array = JSONArray().apply { users.forEach { put(it) } }
         prefs.edit().putString(extraUsersPreference, array.toString()).apply()
-        prefs.getString(driveBackupPreference, null)?.let { saved -> runCatching { writeBackupToDrive(Uri.parse(saved), false) } }
         return true
     }
 
@@ -145,7 +168,6 @@ class MainActivity : Activity() {
         if ((0 until saved.length()).any { saved.optString(it).equals(clean, true) }) return
         saved.put(clean)
         prefs.edit().putString(categoriesPreference, saved.toString()).apply()
-        prefs.getString(driveBackupPreference, null)?.let { uri -> runCatching { writeBackupToDrive(Uri.parse(uri), false) } }
     }
 
     private fun label(text: String, size: Float = 15f, color: Int = Color.BLACK, bold: Boolean = false): TextView = TextView(this).apply {
@@ -247,11 +269,16 @@ class MainActivity : Activity() {
         )
         summary.addView(settlementCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         content.addView(summary, cardParams())
+        content.addView(Button(this).apply {
+            text = "✓  Fatura paga · marcar todos os registros"
+            styleButton(this, greenLight, green)
+            setOnClickListener { confirmInvoicePaid(list) }
+        }, cardParams())
 
         val driveUri = prefs.getString(driveBackupPreference, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val backupStatus = label(
-            if (driveUri == null) "Dados salvos neste celular. Vincule o Drive para manter um backup atualizado."
-            else "☁️  Backup no Drive ligado · atualiza ao alterar despesas. Toque para gerenciar.",
+            if (driveUri == null) "Dados salvos neste celular. Exporte um JSON ou vincule um arquivo no Drive para sincronizar."
+            else "☁️  Arquivo de backup vinculado. Use Sincronizar para mesclar alterações entre aparelhos.",
             13f, muted
         )
         backupStatus.setOnClickListener {
@@ -267,12 +294,18 @@ class MainActivity : Activity() {
         content.addView(backupStatus)
         val backupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         backupRow.addView(Button(this).apply {
-            text = if (driveUri == null) "Conectar Drive" else "Sincronizar agora"
+            text = if (driveUri == null) "Vincular Drive" else "Sincronizar Drive"
             styleButton(this, green)
-            setOnClickListener { if (driveUri == null) chooseDriveBackup() else writeBackupToDrive(driveUri, showToast = true) }
+            setOnClickListener { if (driveUri == null) chooseDriveBackup() else syncBackup(driveUri, writeBack = true) }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        backupRow.addView(Button(this).apply { text = "Restaurar backup"; styleButton(this, Color.rgb(225, 237, 231), green); setOnClickListener { restoreFromDrive() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        backupRow.addView(Button(this).apply { text = "Importar JSON"; styleButton(this, Color.rgb(225, 237, 231), green); setOnClickListener { importBackup() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        backupRow.addView(Button(this).apply { text = "Exportar JSON"; styleButton(this, Color.rgb(219, 234, 254), Color.rgb(30, 64, 175)); setOnClickListener { exportBackup() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         content.addView(backupRow, cardParams())
+        content.addView(Button(this).apply {
+            text = "📄  Gerar relatório PDF"
+            styleButton(this, Color.rgb(219, 234, 254), Color.rgb(30, 64, 175))
+            setOnClickListener { showReportOptions() }
+        }, cardParams())
 
         val addHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(4), 0, dp(8)) }
         addHeading.addView(label("✚", 20f, green, true)); addHeading.addView(label("  Adicionar despesa", 18f, ink, true))
@@ -292,7 +325,13 @@ class MainActivity : Activity() {
             setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, categories()))
         }
         val parts = EditText(this).apply { hint = "Número de parcelas (1 = à vista)"; inputType = 2; setText("1"); isSingleLine = true; styleField(this) }
-        listOf(titleInput, amountInput, kind, payer, debtorRow, category, parts).forEach { field ->
+        var purchaseDate = LocalDate.now()
+        val dateButton = Button(this).apply {
+            text = "📅  Data da compra: ${FinanceMath.formatPurchaseDate(purchaseDate.toString())}"
+            styleButton(this, Color.rgb(239, 246, 255), Color.rgb(30, 64, 175))
+            setOnClickListener { showDatePicker(purchaseDate) { chosen -> purchaseDate = chosen; text = "📅  Data da compra: ${FinanceMath.formatPurchaseDate(chosen.toString())}" } }
+        }
+        listOf(titleInput, amountInput, dateButton, kind, payer, debtorRow, category, parts).forEach { field ->
             formCard.addView(field, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
         }
         content.addView(formCard, cardParams())
@@ -334,7 +373,8 @@ class MainActivity : Activity() {
             rememberCategory(categoryName)
             val current = expenses()
             val amountPer = FinanceMath.installmentAmount(amount, count, 1)
-            current.add(Expense(title = title, amount = amountPer, kind = type, payer = if (payer.selectedItemPosition == 0) "Rodolpho" else "Anny", debtor = if (pos == 2) if (who.equals("anny", true)) "Anny" else "Rodolpho" else if (pos == 3) who else "", category = categoryName, installmentAmount = amountPer, remaining = count, totalAmount = amount, installmentNumber = 1, totalInstallments = count))
+            val uniqueTitle = FinanceMath.duplicateSafeTitle(title, current.map { it.title })
+            current.add(Expense(title = uniqueTitle, amount = amountPer, kind = type, payer = if (payer.selectedItemPosition == 0) "Rodolpho" else "Anny", debtor = if (pos == 2) if (who.equals("anny", true)) "Anny" else "Rodolpho" else if (pos == 3) who else "", category = categoryName, installmentAmount = amountPer, remaining = count, totalAmount = amount, installmentNumber = 1, totalInstallments = count, purchaseDate = purchaseDate.toString()))
             save(current); render()
         }
         content.addView(add, cardParams())
@@ -352,7 +392,7 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(cardBackground, 19, cardStroke) }
             val expenseHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val badgeColor = when (e.kind) { "Filho" -> Color.rgb(219, 234, 254); "Exclusiva" -> Color.rgb(255, 237, 213); "Terceiro" -> redLight; else -> greenLight }
-            val badgeIcon = FinanceMath.categoryIcon(e.category, e.kind)
+            val badgeIcon = FinanceMath.categoryIcon(e.category, e.kind, e.title)
             expenseHeader.addView(TextView(this).apply { text = badgeIcon; textSize = 20f; gravity = Gravity.CENTER; background = rounded(badgeColor, 13); layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)) })
             val expenseName = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
             expenseName.addView(TextView(this).apply { text = e.title; textSize = 16f; setTextColor(ink); setTypeface(null, Typeface.BOLD); maxLines = 2 })
@@ -370,16 +410,17 @@ class MainActivity : Activity() {
             val statusLabel = if (e.isPaid) " · PAGO" else if (e.totalInstallments > 1) " · restam ${e.remaining}" else ""
             val visibleDetail = (if (e.isArrears && !e.isPaid) "EM ATRASO · " else "") + detail
             card.addView(label("$visibleDetail$installmentLabel$statusLabel", 13f, if (e.isPaid) green else if (e.isArrears) red else muted, e.isPaid || e.isArrears))
+            card.addView(label("📅 Compra em ${FinanceMath.formatPurchaseDate(e.purchaseDate)}", 12f, muted))
             val actions = LinearLayout(this).apply { gravity = Gravity.END; orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, 0) }
-            val value = Button(this).apply { text = "Zerar valor"; styleButton(this, Color.rgb(255, 243, 205), Color.rgb(133, 77, 14)); setOnClickListener { save(expenses().map { if (it.id == e.id) it.copy(amount = 0L) else it }); render() } }
-            val delete = Button(this).apply { text = "Apagar"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Apagar ${e.title} e os lançamentos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Apagar") { _, _ -> deleteExpenseEverywhere(e.id); render() }.show() } }
+            val edit = Button(this).apply { text = "✎ Editar"; styleButton(this, Color.rgb(219, 234, 254), Color.rgb(30, 64, 175)); setOnClickListener { showEditExpense(e) } }
+            val delete = Button(this).apply { text = "Excluir"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Excluir ${e.title} e os lançamentos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Excluir") { _, _ -> deleteExpenseEverywhere(e.seriesId); render() }.show() } }
             val paid = Button(this).apply {
                 text = if (e.isPaid) "PAGO ✓" else "✓ Pagar"
                 styleButton(this, if (e.isPaid) Color.rgb(187, 247, 208) else green, if (e.isPaid) green else Color.WHITE)
                 isEnabled = !e.isPaid
                 setOnClickListener { markPaid(e) }
             }
-            actions.addView(value, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+            actions.addView(edit, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
             actions.addView(delete, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = dp(4) })
             actions.addView(paid, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
             card.addView(actions)
@@ -395,6 +436,99 @@ class MainActivity : Activity() {
     private fun adapter(values: Array<String>) = ArrayAdapter(this, android.R.layout.simple_spinner_item, values).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     private fun shiftMonth(delta: Int) { val c = Calendar.getInstance().apply { set(year, month - 1, 1); add(Calendar.MONTH, delta) }; month = c.get(Calendar.MONTH) + 1; year = c.get(Calendar.YEAR); ensureRolloverThrough(month, year); render() }
+
+    private fun showDatePicker(initial: LocalDate, onSelected: (LocalDate) -> Unit) {
+        DatePickerDialog(this, { _, selectedYear, zeroBasedMonth, day ->
+            onSelected(LocalDate.of(selectedYear, zeroBasedMonth + 1, day))
+        }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+    }
+
+    private fun confirmInvoicePaid(rows: List<Expense>) {
+        if (rows.none { !it.isPaid }) { toast("Todos os registros deste mês já estão pagos."); return }
+        AlertDialog.Builder(this)
+            .setTitle("Marcar fatura como paga?")
+            .setMessage("Todos os registros ainda em aberto de ${key()} serão marcados como pagos. As parcelas seguintes serão lançadas no próximo mês.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Fatura paga") { _, _ -> markInvoicePaid() }
+            .show()
+    }
+
+    private fun markInvoicePaid() {
+        val current = expenses()
+        val transition = FinanceMath.markAllPaid(current)
+        if (current.none { !it.isPaid }) return
+        save(transition.updatedExpenses)
+        current.filterNot { it.isPaid }.forEach { removeFutureArrears(it.id) }
+        if (transition.nextMonthInstallments.isNotEmpty()) {
+            val nextDate = Calendar.getInstance().apply { set(year, month - 1, 1); add(Calendar.MONTH, 1) }
+            val nextMonth = nextDate.get(Calendar.MONTH) + 1
+            val nextYear = nextDate.get(Calendar.YEAR)
+            val nextRows = expenses(nextMonth, nextYear)
+            transition.nextMonthInstallments.forEach { installment ->
+                if (nextRows.none { it.seriesId == installment.seriesId && it.installmentNumber == installment.installmentNumber && !it.isPaid }) {
+                    nextRows.add(installment)
+                }
+            }
+            save(nextRows, nextMonth, nextYear)
+        }
+        toast("Fatura marcada como paga. O histórico foi mantido.")
+        render()
+    }
+
+    private fun showEditExpense(expense: Expense) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0) }
+        val title = EditText(this).apply { setText(expense.title); hint = "Descrição"; isSingleLine = true; styleField(this) }
+        val amount = EditText(this).apply { setText("%.2f".format(Locale("pt", "BR"), expense.totalAmount / 100.0)); hint = "Valor total em R$"; inputType = 8194; isSingleLine = true; styleField(this) }
+        val parts = EditText(this).apply { setText(expense.totalInstallments.toString()); hint = "Número total de parcelas"; inputType = 2; isSingleLine = true; styleField(this) }
+        val date = runCatching { LocalDate.parse(expense.purchaseDate) }.getOrDefault(LocalDate.now())
+        var newDate = date
+        val dateButton = Button(this).apply {
+            text = "📅 ${FinanceMath.formatPurchaseDate(newDate.toString())}"
+            styleButton(this, Color.rgb(239, 246, 255), Color.rgb(30, 64, 175))
+            setOnClickListener { showDatePicker(newDate) { chosen -> newDate = chosen; text = "📅 ${FinanceMath.formatPurchaseDate(chosen.toString())}" } }
+        }
+        listOf(title, amount, parts, dateButton).forEach { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
+        AlertDialog.Builder(this).setTitle("Editar despesa").setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                val newTitle = title.text.toString().trim()
+                val total = FinanceMath.parseMoneyToCents(amount.text.toString())
+                val count = parts.text.toString().toIntOrNull()
+                if (newTitle.isBlank() || total == null || total <= 0 || count == null || count !in 1..120 || count < expense.installmentNumber) {
+                    toast("Informe descrição, valor e parcelas válidos. O total de parcelas não pode ser menor que a parcela atual.")
+                    return@setPositiveButton
+                }
+                editExpenseSeries(expense, newTitle, total, count, newDate.toString())
+            }.show()
+    }
+
+    private fun editExpenseSeries(expense: Expense, title: String, totalCents: Long, count: Int, purchaseDate: String) {
+        val monthKeys = prefs.all.keys.filter { monthKeyPattern.matches(it) }.sorted()
+        monthKeys.forEach { monthKey ->
+            val savedYear = monthKey.substring(0, 4).toInt()
+            val savedMonth = monthKey.substring(5, 7).toInt()
+            val rows = expenses(savedMonth, savedYear)
+            val related = rows.filter { it.seriesId == expense.seriesId }
+            if (related.isEmpty()) return@forEach
+            val rewritten = if (expense.isPaid) {
+                rows.map { row ->
+                    if (monthKey == key() && row.id == expense.id) {
+                        val installmentValue = FinanceMath.installmentAmount(totalCents, count, expense.installmentNumber)
+                        row.copy(title = title, totalAmount = totalCents, amount = installmentValue, installmentAmount = installmentValue, totalInstallments = count, remaining = 0, purchaseDate = purchaseDate)
+                    } else row
+                }
+            } else {
+                val clipped = rows.filterNot { it.seriesId == expense.seriesId && !it.isPaid && it.installmentNumber > count }
+                val target = clipped.firstOrNull { it.seriesId == expense.seriesId && !it.isPaid && it.installmentNumber >= expense.installmentNumber }
+                if (target == null) clipped else FinanceMath.editInstallmentSeries(clipped, target.id, title, totalCents, count)
+                    ?.map { row -> if (row.seriesId == expense.seriesId && !row.isPaid && row.installmentNumber >= expense.installmentNumber) row.copy(purchaseDate = purchaseDate) else row }
+                    ?: rows
+            }
+            if (rewritten != rows) save(rewritten, savedMonth, savedYear)
+        }
+        render()
+        toast("Despesa e parcelas em aberto atualizadas.")
+    }
 
     private fun removeFutureArrears(expenseId: String) {
         val currentOrdinal = ordinal(month, year)
@@ -412,12 +546,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun deleteExpenseEverywhere(expenseId: String) {
+    private fun deleteExpenseEverywhere(seriesId: String) {
         prefs.all.keys.filter { monthKeyPattern.matches(it) }.forEach { savedKey ->
             val savedYear = savedKey.substring(0, 4).toIntOrNull() ?: return@forEach
             val savedMonth = savedKey.substring(5, 7).toIntOrNull() ?: return@forEach
             val rows = expenses(savedMonth, savedYear)
-            val remainingRows = rows.filterNot { it.id == expenseId }
+            val remainingRows = rows.filterNot { it.seriesId == seriesId }
             if (remainingRows.size != rows.size) save(remainingRows, savedMonth, savedYear)
         }
     }
@@ -430,7 +564,7 @@ class MainActivity : Activity() {
         val c = Calendar.getInstance().apply { set(year, month - 1, 1); add(Calendar.MONTH, 1) }
         val nextMonth = c.get(Calendar.MONTH) + 1; val nextYear = c.get(Calendar.YEAR)
         val next = expenses(nextMonth, nextYear)
-        if (nextInstallment != null) next.add(nextInstallment)
+        if (nextInstallment != null && next.none { it.seriesId == nextInstallment.seriesId && it.installmentNumber == nextInstallment.installmentNumber && !it.isPaid }) next.add(nextInstallment)
         if (nextInstallment != null) {
             save(next, nextMonth, nextYear)
         }
@@ -438,17 +572,137 @@ class MainActivity : Activity() {
         render()
     }
 
+    private data class BackupData(
+        val months: Map<String, List<Expense>>,
+        val users: List<String>,
+        val categories: List<String>
+    )
+
     private fun chooseDriveBackup() {
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
-            putExtra(Intent.EXTRA_TITLE, "financas-familia-backup.json")
-        }
-        startActivityForResult(intent, 201)
+        AlertDialog.Builder(this).setTitle("Vincular backup")
+            .setItems(arrayOf("Selecionar arquivo JSON existente", "Criar novo arquivo JSON")) { _, choice ->
+                val action = if (choice == 0) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT
+                val intent = Intent(action).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    if (choice == 1) putExtra(Intent.EXTRA_TITLE, "financas-familia-backup.json")
+                }
+                startActivityForResult(intent, if (choice == 0) REQUEST_LINK_BACKUP else REQUEST_CREATE_BACKUP)
+            }.setNegativeButton("Cancelar", null).show()
     }
 
-    private fun restoreFromDrive() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/json" }
-        startActivityForResult(intent, 202)
+    private fun importBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+    }
+
+    private fun exportBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "financas-familia-backup-${key()}.json")
+        }
+        startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+    }
+
+    private fun backupJson(): JSONObject {
+        val backup = JSONObject().put("schemaVersion", 2)
+        prefs.all.forEach { (k, v) -> if ((monthKeyPattern.matches(k) || k == extraUsersPreference || k == categoriesPreference) && v is String) backup.put(k, v) }
+        return backup
+    }
+
+    private fun readBackup(text: String): BackupData {
+        val root = JSONObject(text)
+        val months = linkedMapOf<String, List<Expense>>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val monthKey = keys.next()
+            if (!monthKeyPattern.matches(monthKey)) continue
+            val raw = root.opt(monthKey)
+            val array = when (raw) {
+                is String -> JSONArray(raw)
+                is JSONArray -> raw
+                else -> throw IllegalArgumentException("Formato de mês inválido")
+            }
+            val m = monthKey.substring(5, 7).toInt()
+            val y = monthKey.substring(0, 4).toInt()
+            val rows = (0 until array.length()).mapNotNull { index ->
+                runCatching {
+                    val o = array.getJSONObject(index)
+                    val id = o.getString("id")
+                    val amount = o.getLong("amount")
+                    val remaining = o.optInt("remaining", 1)
+                    val installment = o.optLong("installmentAmount", amount)
+                    Expense(
+                        id = id, seriesId = o.optString("seriesId", id), title = o.getString("title"), amount = amount,
+                        kind = o.optString("kind", "Compartilhada"), payer = o.optString("payer", "Rodolpho"),
+                        debtor = o.optString("debtor"), category = o.optString("category"),
+                        installmentAmount = installment, remaining = remaining,
+                        totalAmount = o.optLong("totalAmount", installment * remaining),
+                        installmentNumber = o.optInt("installmentNumber", 1), totalInstallments = o.optInt("totalInstallments", remaining),
+                        isPaid = o.optBoolean("isPaid", false), isArrears = o.optBoolean("isArrears", false),
+                        purchaseDate = o.optString("purchaseDate", "${y}-${m.toString().padStart(2, '0')}-01")
+                    )
+                }.getOrNull()
+            }
+            if (rows.size != array.length()) throw IllegalArgumentException("Há despesa inválida no arquivo")
+            months[monthKey] = rows
+        }
+        fun strings(name: String) = when (val raw = root.opt(name)) {
+            is String -> JSONArray(raw).let { array -> (0 until array.length()).map { array.optString(it) }.filter(String::isNotBlank) }
+            is JSONArray -> (0 until raw.length()).map { raw.optString(it) }.filter(String::isNotBlank)
+            null -> emptyList()
+            else -> throw IllegalArgumentException("Lista '$name' inválida")
+        }
+        return BackupData(months, strings(extraUsersPreference), strings(categoriesPreference))
+    }
+
+    private fun localBackupData(): BackupData {
+        val months = linkedMapOf<String, List<Expense>>()
+        prefs.all.keys.filter { monthKeyPattern.matches(it) }.sorted().forEach { monthKey ->
+            val m = monthKey.substring(5, 7).toInt(); val y = monthKey.substring(0, 4).toInt()
+            months[monthKey] = expenses(m, y)
+        }
+        return BackupData(months, additionalUsers(), categories())
+    }
+
+    private fun syncBackup(uri: Uri, writeBack: Boolean) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Arquivo vazio")
+            val fileData = readBackup(raw)
+            val appData = localBackupData()
+            val initial = FinanceMath.mergeBackupMonths(appData.months, fileData.months)
+            val choices = mutableMapOf<String, BackupConflictChoice>()
+            fun resolveAt(index: Int) {
+                if (index >= initial.conflicts.size) {
+                    val merged = FinanceMath.mergeBackupMonths(appData.months, fileData.months, choices)
+                    merged.months.forEach { (monthKey, expenses) ->
+                        val m = monthKey.substring(5, 7).toInt(); val y = monthKey.substring(0, 4).toInt()
+                        save(expenses, m, y)
+                    }
+                    val users = (appData.users + fileData.users).distinctBy { it.lowercase(Locale.ROOT) }
+                    val cats = (appData.categories + fileData.categories).distinctBy { it.lowercase(Locale.ROOT) }
+                    prefs.edit().putString(extraUsersPreference, JSONArray().apply { users.forEach { put(it) } }.toString())
+                        .putString(categoriesPreference, JSONArray().apply { cats.forEach { put(it) } }.toString()).apply()
+                    if (writeBack) writeBackupToDrive(uri, showToast = false)
+                    toast(if (initial.conflicts.isEmpty()) "Sincronização concluída. As despesas dos dois locais foram mescladas." else "Sincronização concluída com as escolhas de conflito selecionadas.")
+                    render()
+                    return
+                }
+                val conflict = initial.conflicts[index]
+                AlertDialog.Builder(this).setTitle("Despesa alterada nos dois locais")
+                    .setMessage("${conflict.appExpense.title}\n\nNo app: ${money(conflict.appExpense.amount)}\nNo arquivo: ${money(conflict.fileExpense.amount)}\n\nQual versão deseja manter?")
+                    .setPositiveButton("Manter app") { _, _ -> choices[conflict.key] = BackupConflictChoice.APP; resolveAt(index + 1) }
+                    .setNegativeButton("Usar arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
+                    .setNeutralButton("Cancelar sincronização", null).show()
+            }
+            resolveAt(0)
+        } catch (_: Exception) {
+            toast("Não foi possível ler o backup JSON. Nenhum dado local foi alterado.")
+        }
     }
 
     @Deprecated("Android document picker callback")
@@ -457,50 +711,51 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK || data?.data == null) return
         val uri = data.data!!
         try {
-            if (requestCode == 201) {
-                val persistent = persistUriPermission(data)
-                prefs.getString(driveBackupPreference, null)?.let { old -> runCatching { releaseUriPermission(Uri.parse(old)) } }
-                if (persistent) prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
-                else prefs.edit().remove(driveBackupPreference).apply()
-                render()
-                writeBackupToDrive(uri, showToast = persistent)
-                if (!persistent) toast("O Android não permitiu manter o vínculo. Este backup será salvo só agora.")
-            } else if (requestCode == 202) {
-                val persistent = persistUriPermission(data)
-                AlertDialog.Builder(this).setMessage("Restaurar este backup vai substituir as despesas guardadas neste aparelho. Continuar?")
-                    .setNegativeButton("Cancelar", null).setPositiveButton("Restaurar") { _, _ ->
-                        try {
-                            val backupText = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Arquivo vazio")
-                            val backup = JSONObject(backupText)
-                            val entries = mutableMapOf<String, String>()
-                            val keys = backup.keys()
-                            while (keys.hasNext()) {
-                                val k = keys.next()
-                                val value = backup.opt(k)
-                                if ((!monthKeyPattern.matches(k) && k != extraUsersPreference && k != categoriesPreference) || value !is String || !value.trimStart().startsWith("[")) error("Formato de backup inválido")
-                                JSONArray(value)
-                                entries[k] = value
-                            }
-                            val editor = prefs.edit()
-                            prefs.all.keys.filter { monthKeyPattern.matches(it) }.forEach { editor.remove(it) }
-                            editor.remove(extraUsersPreference).remove(categoriesPreference)
-                            entries.forEach { (k, v) -> editor.putString(k, v) }
-                            val oldUri = prefs.getString(driveBackupPreference, null)
-                            if (persistent) editor.putString(driveBackupPreference, uri.toString()) else editor.remove(driveBackupPreference)
-                            editor.apply()
-                            if (persistent && oldUri != null && oldUri != uri.toString()) runCatching { releaseUriPermission(Uri.parse(oldUri)) }
-                            toast(if (persistent) "Backup restaurado. Este arquivo será atualizado ao alterar despesas." else "Backup restaurado. O acesso contínuo ao arquivo não foi autorizado."); render()
-                            writeBackupToDrive(uri, showToast = false)
-                        } catch (_: Exception) { toast("Não foi possível ler esse backup.") }
-                    }.show()
+            when (requestCode) {
+                REQUEST_LINK_BACKUP -> {
+                    val persistent = persistUriPermission(data)
+                    val old = prefs.getString(driveBackupPreference, null)
+                    if (persistent) {
+                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                        prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                        render()
+                    }
+                    syncBackup(uri, writeBack = persistent)
+                    if (!persistent) toast("Acesso temporário ao arquivo; use Sincronizar enquanto o arquivo estiver selecionado.")
+                }
+                REQUEST_CREATE_BACKUP -> {
+                    val persistent = persistUriPermission(data)
+                    val old = prefs.getString(driveBackupPreference, null)
+                    if (persistent) {
+                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                        prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                    }
+                    render()
+                    writeBackupToDrive(uri, showToast = true)
+                    if (!persistent) toast("Backup exportado uma vez. O Android não autorizou manter o vínculo contínuo.")
+                }
+                REQUEST_IMPORT_BACKUP -> syncBackup(uri, writeBack = false)
+                REQUEST_EXPORT_BACKUP -> {
+                    val payload = backupJson().toString(2)
+                    contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(payload) }
+                        ?: error("Não foi possível gravar o JSON")
+                    toast("Backup JSON exportado.")
+                }
+                REQUEST_SAVE_REPORT -> {
+                    val bytes = pendingReport ?: error("Relatório não encontrado")
+                    contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) } ?: error("Não foi possível gravar o PDF")
+                    pendingReport = null
+                    toast("Relatório PDF salvo.")
+                }
             }
         } catch (_: Exception) { toast("Não foi possível acessar o arquivo escolhido.") }
     }
 
     private fun persistUriPermission(data: Intent): Boolean {
         val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val canRead = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
         val canWrite = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
-        return canWrite && runCatching { contentResolver.takePersistableUriPermission(data.data!!, flags); true }.getOrDefault(false)
+        return canRead && canWrite && runCatching { contentResolver.takePersistableUriPermission(data.data!!, flags); true }.getOrDefault(false)
     }
 
     private fun releaseUriPermission(uri: Uri) {
@@ -509,9 +764,7 @@ class MainActivity : Activity() {
     }
 
     private fun writeBackupToDrive(uri: Uri, showToast: Boolean) {
-        val backup = JSONObject()
-        prefs.all.forEach { (k, v) -> if ((monthKeyPattern.matches(k) || k == extraUsersPreference || k == categoriesPreference) && v is String) backup.put(k, v) }
-        val payload = backup.toString(2)
+        val payload = backupJson().toString(2)
         backupExecutor.execute {
             val result = runCatching {
                 val output = contentResolver.openOutputStream(uri, "w") ?: error("Não foi possível abrir o arquivo")
@@ -521,5 +774,85 @@ class MainActivity : Activity() {
                 toast(if (result.isSuccess) "Backup no Drive atualizado." else "Não foi possível atualizar o Drive. Os dados locais foram mantidos.")
             }
         }
+    }
+
+    private fun showReportOptions() {
+        AlertDialog.Builder(this).setTitle("Relatório de ${key()}")
+            .setItems(arrayOf("Salvar PDF no celular ou Drive", "Compartilhar PDF")) { _, choice ->
+                if (choice == 0) saveReport() else shareReport()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun reportPdf(): ByteArray {
+        val rows = expenses()
+        val totals = FinanceMath.debtTotals(rows)
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 42f
+        val body = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(29, 45, 38); textSize = 11f }
+        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = green; textSize = 19f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val bold = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 11f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val lines = mutableListOf<Pair<String, android.graphics.Paint>>()
+        lines.add("FINANÇAS DA FAMÍLIA · ${key()}" to titlePaint)
+        lines.add("Registros: ${rows.size} · Pago: ${money(rows.filter { it.isPaid }.sumOf { it.amount })} · Em aberto: ${money(rows.filterNot { it.isPaid }.sumOf { it.amount })}" to bold)
+        lines.add("Anny deve ${money(totals.annyOwes)} · Rodolpho deve ${money(totals.rodolphoOwes)}" to body)
+        lines.add((if (totals.settlementPayer == null) "Despesas iguais" else "${totals.settlementPayer} paga ${totals.settlementReceiver}: ${money(totals.settlementAmount)}") to bold)
+        totals.thirdPartiesOwe.forEach { (name, amount) -> lines.add("$name deve: ${money(amount)}" to body) }
+        val openDebt = totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum()
+        lines.add("TOTAL DEVIDO / A PAGAR: ${money(openDebt)}" to bold)
+        lines.add("" to body)
+        rows.forEach { e ->
+            val part = if (e.totalInstallments > 1) " · ${e.installmentNumber}/${e.totalInstallments}" else " · à vista"
+            val state = if (e.isPaid) "PAGO" else "EM ABERTO"
+            lines.add("${e.title} · ${money(e.amount)} · ${FinanceMath.formatPurchaseDate(e.purchaseDate)}$part · $state" to if (e.isPaid) bold else body)
+            val detail = if (e.kind == "Terceiro") "Deve: ${e.debtor}" else "${e.kind} · ${e.category.ifBlank { "Sem categoria" }} · Pago por ${e.payer}"
+            lines.add("   $detail${if (e.isArrears) " · EM ATRASO" else ""}" to body)
+        }
+        val doc = PdfDocument()
+        var pageNumber = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        var y = margin
+        lines.forEach { (line, paint) ->
+            if (line.isEmpty()) { y += 12f; return@forEach }
+            var remaining = line
+            while (remaining.isNotEmpty()) {
+                if (y > pageHeight - margin) {
+                    doc.finishPage(page); pageNumber++
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                    y = margin
+                }
+                val chars = paint.breakText(remaining, true, pageWidth - margin * 2, null).coerceAtLeast(1)
+                page.canvas.drawText(remaining.substring(0, chars), margin, y, paint)
+                remaining = remaining.substring(chars).trimStart()
+                y += if (paint === titlePaint) 30f else 20f
+            }
+        }
+        doc.finishPage(page)
+        val out = ByteArrayOutputStream()
+        doc.writeTo(out); doc.close()
+        return out.toByteArray()
+    }
+
+    private fun saveReport() {
+        pendingReport = reportPdf()
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/pdf"
+            putExtra(Intent.EXTRA_TITLE, "relatorio-despesas-${key()}.pdf")
+        }
+        startActivityForResult(intent, REQUEST_SAVE_REPORT)
+    }
+
+    private fun shareReport() {
+        val reportFile = File(cacheDir, "relatorio-despesas-${key()}.pdf")
+        reportFile.parentFile?.mkdirs()
+        reportFile.writeBytes(reportPdf())
+        val uri = Uri.parse("content://${packageName}.reports/report/${reportFile.name}")
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Relatório de despesas ${key()}")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(send, "Compartilhar relatório PDF"))
     }
 }

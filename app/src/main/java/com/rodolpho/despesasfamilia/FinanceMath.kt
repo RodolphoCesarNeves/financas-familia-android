@@ -5,6 +5,8 @@ import java.math.RoundingMode
 import java.util.Locale
 import java.util.UUID
 import java.text.Normalizer
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class Expense(
     val id: String = UUID.randomUUID().toString(),
@@ -21,7 +23,9 @@ data class Expense(
     val installmentNumber: Int = 1,
     val totalInstallments: Int = remaining,
     val isPaid: Boolean = false,
-    val isArrears: Boolean = false
+    val isArrears: Boolean = false,
+    val purchaseDate: String = LocalDate.now().toString(),
+    val seriesId: String = id
 )
 
 data class DebtTotals(
@@ -47,6 +51,16 @@ data class PaymentTransition(
     val updatedCurrentMonthExpenses: List<Expense>,
     val nextMonthInstallment: Expense?
 )
+
+data class BulkPaymentTransition(val updatedExpenses: List<Expense>, val nextMonthInstallments: List<Expense>)
+
+data class ExpenseConflict(val monthKey: String, val appExpense: Expense, val fileExpense: Expense) {
+    val key: String get() = "$monthKey|${appExpense.id}"
+}
+
+enum class BackupConflictChoice { APP, FILE }
+
+data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflicts: List<ExpenseConflict>)
 
 object FinanceMath {
     private val brlWithComma = Regex("^(?:[0-9]+|[0-9]{1,3}(?:\\.[0-9]{3})+)(?:,[0-9]{1,2})?$")
@@ -97,6 +111,99 @@ object FinanceMath {
         )
     }
 
+    /** Marks all visible unpaid rows as paid and prepares the next installment for each series. */
+    fun markAllPaid(expenses: List<Expense>): BulkPaymentTransition {
+        val updated = expenses.map { if (it.isPaid) it else it.copy(isPaid = true) }
+        val next = expenses.filterNot { it.isPaid }.mapNotNull(::nextInstallment)
+        return BulkPaymentTransition(updated, next)
+    }
+
+    /** Updates an open installment and later unpaid installments while preserving paid history. */
+    fun editInstallmentSeries(
+        expenses: List<Expense>, editingId: String, title: String, totalCents: Long, installmentCount: Int
+    ): List<Expense>? {
+        if (title.isBlank() || totalCents <= 0 || installmentCount !in 1..120) return null
+        val editing = expenses.firstOrNull { it.id == editingId } ?: return null
+        if (installmentCount < editing.installmentNumber) return null
+        return expenses.mapNotNull { expense ->
+            val belongsToFutureSeries = expense.seriesId == editing.seriesId && !expense.isPaid &&
+                expense.installmentNumber >= editing.installmentNumber
+            val shouldEditPaidRow = expense.id == editingId && expense.isPaid
+            if (!belongsToFutureSeries && !shouldEditPaidRow) return@mapNotNull expense
+            if (expense.installmentNumber > installmentCount) return@mapNotNull null
+            val amount = installmentAmount(totalCents, installmentCount, expense.installmentNumber)
+            expense.copy(
+                title = title.trim(), amount = amount, installmentAmount = amount,
+                totalAmount = totalCents, totalInstallments = installmentCount,
+                remaining = (installmentCount - expense.installmentNumber + 1).coerceAtLeast(0)
+            )
+        }
+    }
+
+    /** A repeated description in the same month becomes an explicitly numbered purchase. */
+    fun duplicateSafeTitle(title: String, existingTitles: Iterable<String>): String {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return trimmed
+        val suffix = Regex("\\s+\\d+⁰\\s+compra$", RegexOption.IGNORE_CASE)
+        val base = suffix.replace(trimmed, "").trim().ifBlank { trimmed }
+        fun normalized(value: String) = value.trim().lowercase(Locale.ROOT)
+            .let { suffix.replace(it, "").trim() }
+        val priorTitles = existingTitles.filter { normalized(it) == normalized(base) }.toList()
+        val prior = priorTitles.size
+        val canonicalBase = priorTitles.firstOrNull()?.let { suffix.replace(it.trim(), "").trim() } ?: base
+        return if (prior == 0) trimmed else "$canonicalBase ${prior + 1}⁰ compra"
+    }
+
+    fun formatPurchaseDate(isoDate: String): String = runCatching {
+        LocalDate.parse(isoDate).format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale("pt", "BR")))
+    }.getOrDefault(isoDate)
+
+    /** Adds missing rows from both copies; same-ID edits are returned for an explicit choice. */
+    fun mergeBackupMonths(
+        appMonths: Map<String, List<Expense>>,
+        fileMonths: Map<String, List<Expense>>,
+        choices: Map<String, BackupConflictChoice> = emptyMap()
+    ): BackupMergeResult {
+        val conflicts = mutableListOf<ExpenseConflict>()
+        val merged = linkedMapOf<String, List<Expense>>()
+        (appMonths.keys + fileMonths.keys).distinct().forEach { month ->
+            val appRows = appMonths[month].orEmpty()
+            val fileRows = fileMonths[month].orEmpty()
+            val appById = appRows.associateBy { it.id }
+            val fileById = fileRows.associateBy { it.id }
+            val result = linkedMapOf<String, Expense>()
+            appRows.forEach { result[it.id] = it }
+            fileRows.forEach { remote ->
+                val local = appById[remote.id]
+                if (local == null) result[remote.id] = remote
+                else if (local != remote) {
+                    val conflict = ExpenseConflict(month, local, remote)
+                    conflicts.add(conflict)
+                    when (choices[conflict.key]) {
+                        BackupConflictChoice.APP -> result[local.id] = local
+                        BackupConflictChoice.FILE -> result[remote.id] = remote
+                        null -> Unit
+                    }
+                }
+            }
+            merged[month] = result.values.toList()
+        }
+        return BackupMergeResult(merged, conflicts)
+    }
+
+    fun reportLines(expenses: List<Expense>): List<String> = buildList {
+        add("RELATÓRIO DE DESPESAS")
+        add("Registros: ${expenses.size}")
+        add("Total lançado: ${expenses.sumOf { it.amount.coerceAtLeast(0) }}")
+        add("Total pago: ${expenses.filter { it.isPaid }.sumOf { it.amount.coerceAtLeast(0) }}")
+        add("Total em aberto: ${expenses.filterNot { it.isPaid }.sumOf { it.amount.coerceAtLeast(0) }}")
+        expenses.forEach { expense ->
+            val status = if (expense.isPaid) "PAGO" else "EM ABERTO"
+            val parts = if (expense.totalInstallments > 1) " · ${expense.installmentNumber}/${expense.totalInstallments}" else ""
+            add("${expense.title} · ${formatPurchaseDate(expense.purchaseDate)}$parts · $status")
+        }
+    }
+
     fun markExpensePaid(expenses: List<Expense>, expenseId: String): PaymentTransition? {
         val rows = expenses.toMutableList()
         val index = rows.indexOfFirst { it.id == expenseId }
@@ -122,8 +229,9 @@ object FinanceMath {
     fun removeUnpaidArrears(expenses: List<Expense>, expenseId: String): List<Expense> =
         expenses.filterNot { it.id == expenseId && it.isArrears && !it.isPaid }
 
-    fun categoryIcon(category: String, kind: String = ""): String {
-        val normalized = Normalizer.normalize(category.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    fun categoryIcon(category: String, kind: String = "", title: String = ""): String {
+        val source = category.ifBlank { title }
+        val normalized = Normalizer.normalize(source.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
         return when {
             listOf("bebid", "drink", "cerveja", "vinho", "refrigerante", "bar").any(normalized::contains) -> "🍷"
