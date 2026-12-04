@@ -891,7 +891,7 @@ class MainActivity : Activity() {
         }
 
         newPage(false)
-        rows.forEachIndexed { index, expense ->
+        rows.forEachIndexed { index, row ->
             if (y + rowHeight > pageHeight - margin) newPage(true)
             val canvasPage = page!!.canvas
             val top = y - 10f
