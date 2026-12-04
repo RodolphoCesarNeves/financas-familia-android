@@ -81,6 +81,13 @@ object FinanceMath {
     fun isSupportedBackupSchema(version: Int?): Boolean =
         version == null || version in 1..CURRENT_BACKUP_SCHEMA
 
+    /** Reject arbitrary JSON documents before treating them as an empty backup. */
+    fun hasRecognizedBackupKeys(keys: Set<String>): Boolean {
+        val monthKey = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
+        return "schemaVersion" in keys || "extra_users" in keys ||
+            "expense_categories" in keys || keys.any(monthKey::matches)
+    }
+
     private val brlWithComma = Regex("^(?:[0-9]+|[0-9]{1,3}(?:\\.[0-9]{3})+)(?:,[0-9]{1,2})?$")
     private val decimalOrWhole = Regex("^[0-9]+(?:\\.[0-9]{1,2})?$")
     private val groupedThousands = Regex("^[0-9]{1,3}(?:\\.[0-9]{3})+$")
