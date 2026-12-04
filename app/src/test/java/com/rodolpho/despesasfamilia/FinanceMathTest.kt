@@ -4,7 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class FinanceMathTest {
+class FinanceMathTest {\n    @Test
+    fun backupSchemaAcceptsLegacyAndKnownVersionsButRejectsInvalidOrFutureVersions() {
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(null))
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(1))
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(2))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(0))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(-1))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(3))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(99))
+    }
+
+
     @Test
     fun parsesBrazilianAndDecimalAmountsWithoutLosingCents() {
         assertEquals(123456L, FinanceMath.parseMoneyToCents("R$ 1.234,56"))
