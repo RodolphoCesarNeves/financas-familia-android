@@ -62,6 +62,18 @@ enum class BackupConflictChoice { APP, FILE }
 
 data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflicts: List<ExpenseConflict>)
 
+data class ReportRow(
+    val expenseId: String,
+    val purchaseDate: String,
+    val description: String,
+    val detail: String,
+    val category: String,
+    val payer: String,
+    val installmentLabel: String,
+    val amountCents: Long,
+    val status: String
+)
+
 object FinanceMath {
     private val brlWithComma = Regex("^(?:[0-9]+|[0-9]{1,3}(?:\\.[0-9]{3})+)(?:,[0-9]{1,2})?$")
     private val decimalOrWhole = Regex("^[0-9]+(?:\\.[0-9]{1,2})?$")
@@ -190,6 +202,32 @@ object FinanceMath {
         }
         return BackupMergeResult(merged, conflicts)
     }
+
+    /** Creates display-ready rows for the PDF expense table. */
+    fun reportRows(expenses: List<Expense>): List<ReportRow> =
+        expenses.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) })
+            .map { expense ->
+                val detail = when (expense.kind) {
+                    "Terceiro" -> "Devedor: ${expense.debtor.ifBlank { "Não informado" }}"
+                    "Exclusiva" -> "Exclusiva: ${expense.debtor.ifBlank { "Não informado" }}"
+                    else -> expense.kind
+                }
+                ReportRow(
+                    expenseId = expense.id,
+                    purchaseDate = formatPurchaseDate(expense.purchaseDate),
+                    description = expense.title,
+                    detail = detail,
+                    category = expense.category.ifBlank { "Sem categoria" },
+                    payer = expense.payer,
+                    installmentLabel = if (expense.totalInstallments > 1) "Parc. ${expense.installmentNumber}/${expense.totalInstallments}" else "À vista",
+                    amountCents = expense.amount,
+                    status = when {
+                        expense.isPaid -> "PAGO"
+                        expense.isArrears -> "ATRASO"
+                        else -> "ABERTO"
+                    }
+                )
+            }
 
     fun reportLines(expenses: List<Expense>): List<String> = buildList {
         add("RELATÓRIO DE DESPESAS")
