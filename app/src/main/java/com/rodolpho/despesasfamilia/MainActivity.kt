@@ -622,7 +622,7 @@ class MainActivity : Activity() {
     }
 
     private fun backupJson(): JSONObject {
-        val backup = JSONObject().put("schemaVersion", 2)
+        val backup = JSONObject().put("schemaVersion", FinanceMath.CURRENT_BACKUP_SCHEMA)
         prefs.all.forEach { (k, v) -> if ((monthKeyPattern.matches(k) || k == extraUsersPreference || k == categoriesPreference) && v is String) backup.put(k, v) }
         return backup
     }
