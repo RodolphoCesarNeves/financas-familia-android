@@ -629,6 +629,15 @@ class MainActivity : Activity() {
 
     private fun readBackup(text: String): BackupData {
         val root = JSONObject(text)
+        val schemaValue = root.opt("schemaVersion")
+        val schemaVersion = when {
+            !root.has("schemaVersion") || root.isNull("schemaVersion") -> null
+            schemaValue is Number && schemaValue.toDouble() % 1.0 == 0.0 -> schemaValue.toInt()
+            else -> throw IllegalArgumentException("Versão do backup inválida")
+        }
+        if (!FinanceMath.isSupportedBackupSchema(schemaVersion)) {
+            throw IllegalArgumentException("Este backup usa uma versão mais recente ou incompatível (v$schemaVersion). Atualize o aplicativo antes de importar.")
+        }
         val months = linkedMapOf<String, List<Expense>>()
         val keys = root.keys()
         while (keys.hasNext()) {
