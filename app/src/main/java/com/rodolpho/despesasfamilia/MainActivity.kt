@@ -318,6 +318,25 @@ class MainActivity : Activity() {
             )
         )
         summary.addView(settlementCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        val paymentSummary = FinanceMath.paymentSummary(visibleList)
+        val paymentCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.rgb(248, 250, 249), 14)
+        }
+        paymentCard.addView(label("PAGAMENTOS DO MÊS", 11f, green, true))
+        val paymentValues = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun paymentTile(title: String, amount: Long, count: Int, color: Int): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(title, 10f, muted, true))
+            addView(label(money(amount), 16f, color, true))
+            addView(label("$count registro(s)", 11f, muted))
+        }
+        paymentValues.addView(paymentTile("PAGO", paymentSummary.paidCents, paymentSummary.paidCount, green), LinearLayout.LayoutParams(0, -2, 1f))
+        paymentValues.addView(paymentTile("EM ABERTO", paymentSummary.openCents, paymentSummary.openCount, red), LinearLayout.LayoutParams(0, -2, 1f))
+        paymentCard.addView(paymentValues)
+        paymentCard.addView(label("Total lançado: ${money(paymentSummary.totalCents)} · ${paymentSummary.totalCount} registro(s)", 12f, ink, true))
+        summary.addView(paymentCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val categoryTotals = FinanceMath.categoryTotals(visibleList)
         if (categoryTotals.isNotEmpty()) {
             summary.addView(label("GASTOS POR CATEGORIA", 11f, green, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })

@@ -64,6 +64,16 @@ data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflic
 
 data class MonthlySpending(val monthKey: String, val totalCents: Long, val categoryTotals: List<Pair<String, Long>>)
 
+data class PaymentSummary(
+    val paidCents: Long,
+    val openCents: Long,
+    val paidCount: Int,
+    val openCount: Int
+) {
+    val totalCents: Long get() = paidCents + openCents
+    val totalCount: Int get() = paidCount + openCount
+}
+
 data class ExpenseGroup(val title: String, val expenses: List<Expense>) {
     val totalCents: Long get() = expenses.sumOf { it.amount.coerceAtLeast(0) }
 }
@@ -370,6 +380,25 @@ object FinanceMath {
             totals[key] = (previous?.first ?: name) to ((previous?.second ?: 0L) + expense.amount.coerceAtLeast(0))
         }
         return totals.values.sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first.lowercase(Locale.ROOT) })
+    }
+
+    /** Separates paid and outstanding expense values without changing the supplied rows. */
+    fun paymentSummary(expenses: Iterable<Expense>): PaymentSummary {
+        var paid = 0L
+        var open = 0L
+        var paidCount = 0
+        var openCount = 0
+        expenses.forEach { expense ->
+            val amount = expense.amount.coerceAtLeast(0)
+            if (expense.isPaid) {
+                paid += amount
+                paidCount++
+            } else {
+                open += amount
+                openCount++
+            }
+        }
+        return PaymentSummary(paid, open, paidCount, openCount)
     }
 
     fun debtTotals(expenses: Iterable<Expense>): DebtTotals {
