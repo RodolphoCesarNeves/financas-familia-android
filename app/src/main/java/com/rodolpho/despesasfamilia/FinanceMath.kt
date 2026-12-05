@@ -82,8 +82,8 @@ object FinanceMath {
         val selected = user?.trim().orEmpty()
         if (selected.isBlank() || selected.equals("Todos", ignoreCase = true)) return expenses.toList()
         return expenses.filter { expense ->
-            expense.payer.equals(selected, ignoreCase = true) ||
-                expense.debtor.equals(selected, ignoreCase = true)
+            expense.payer.trim().equals(selected, ignoreCase = true) ||
+                expense.debtor.trim().equals(selected, ignoreCase = true)
         }
     }
 
