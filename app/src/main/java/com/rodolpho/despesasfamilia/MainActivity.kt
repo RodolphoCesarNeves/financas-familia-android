@@ -318,6 +318,21 @@ class MainActivity : Activity() {
             )
         )
         summary.addView(settlementCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        val categoryTotals = FinanceMath.categoryTotals(visibleList)
+        if (categoryTotals.isNotEmpty()) {
+            summary.addView(label("GASTOS POR CATEGORIA", 11f, green, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            val categoryGrandTotal = categoryTotals.sumOf { it.second }
+            categoryTotals.forEach { (categoryName, categoryAmount) ->
+                val percent = if (categoryGrandTotal > 0L) (categoryAmount * 100.0 / categoryGrandTotal).toInt() else 0
+                val categoryRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                categoryRow.addView(label(categoryName, 13f, ink), LinearLayout.LayoutParams(0, -2, 1f))
+                categoryRow.addView(label("$percent%  ·  ${money(categoryAmount)}", 13f, muted, true))
+                summary.addView(categoryRow)
+            }
+        }
         content.addView(summary, cardParams())
         content.addView(Button(this).apply {
             text = "✓  Fatura paga · marcar todos os registros"
