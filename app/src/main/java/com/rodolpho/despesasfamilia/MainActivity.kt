@@ -31,6 +31,7 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT_BACKUP = 203
         private const val REQUEST_CREATE_BACKUP = 204
         private const val REQUEST_SAVE_REPORT = 205
+        private const val STATE_SELECTED_USER_FILTER = "state_selected_user_filter"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -48,13 +49,21 @@ class MainActivity : Activity() {
     private val categoriesPreference = "expense_categories"
     private var month = Calendar.getInstance().get(Calendar.MONTH) + 1
     private var year = Calendar.getInstance().get(Calendar.YEAR)
+    // Presentation-only filter; never persisted or synchronized.
+    private var selectedUserFilter = "Todos"
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedUserFilter = savedInstanceState?.getString(STATE_SELECTED_USER_FILTER) ?: "Todos"
         ensureRolloverThrough(month, year)
         render()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SELECTED_USER_FILTER, selectedUserFilter)
+        super.onSaveInstanceState(outState)
     }
 
     private fun key(m: Int = month, y: Int = year) = "${y}-${m.toString().padStart(2, '0')}"
@@ -107,7 +116,7 @@ class MainActivity : Activity() {
         }.toMutableList()
     }
 
-    private fun save(list: List<Expense>, m: Int = month, y: Int = year, updateBackup: Boolean = false) {
+    private fun save(list: List<Expense>, m: Int = month, y: Int = year, updateBackup: Boolean = true) {
         val a = JSONArray()
         list.forEach { e -> a.put(encodeExpense(e)) }
         prefs.edit().putString(key(m, y), a.toString()).apply()
@@ -139,6 +148,7 @@ class MainActivity : Activity() {
         if (users.none { it.equals(cleanName, true) }) users.add(cleanName)
         val array = JSONArray().apply { users.forEach { put(it) } }
         prefs.edit().putString(extraUsersPreference, array.toString()).apply()
+        updateLinkedBackup()
         return true
     }
 
@@ -168,6 +178,13 @@ class MainActivity : Activity() {
         if ((0 until saved.length()).any { saved.optString(it).equals(clean, true) }) return
         saved.put(clean)
         prefs.edit().putString(categoriesPreference, saved.toString()).apply()
+        updateLinkedBackup()
+    }
+
+    private fun updateLinkedBackup() {
+        prefs.getString(driveBackupPreference, null)?.let { savedUri ->
+            runCatching { Uri.parse(savedUri) }.getOrNull()?.let { writeBackupToDrive(it, showToast = false) }
+        }
     }
 
     private fun label(text: String, size: Float = 15f, color: Int = Color.BLACK, bold: Boolean = false): TextView = TextView(this).apply {
@@ -232,8 +249,40 @@ class MainActivity : Activity() {
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
+        // Keep the complete list for all write actions; this filter only projects screen/PDF data.
         val list = expenses()
-        val totals = FinanceMath.debtTotals(list)
+        val filterOptions = FinanceMath.userFilterOptions(additionalUsers())
+        // Resolve removed users before calculating the visible projection.
+        if (filterOptions.none { it.equals(selectedUserFilter, ignoreCase = true) }) {
+            selectedUserFilter = "Todos"
+        }
+        val visibleList = FinanceMath.filterExpensesByUser(list, selectedUserFilter)
+        val filterCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = rounded(Color.WHITE, 18, Color.rgb(228, 236, 231))
+        }
+        filterCard.addView(label("FILTRAR DESPESAS POR USUÁRIO", 12f, green, true))
+        val userFilterSpinner = Spinner(this).apply {
+            adapter = this@MainActivity.adapter(filterOptions.toTypedArray())
+            val selectedIndex = filterOptions.indexOfFirst { it.equals(selectedUserFilter, ignoreCase = true) }
+            setSelection(if (selectedIndex >= 0) selectedIndex else 0)
+            minimumHeight = dp(48)
+        }
+        userFilterSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = filterOptions.getOrNull(position) ?: "Todos"
+                if (!chosen.equals(selectedUserFilter, ignoreCase = true)) {
+                    selectedUserFilter = chosen
+                    render()
+                }
+            }
+        }
+        filterCard.addView(userFilterSpinner)
+        content.addView(filterCard, cardParams())
+
+        val totals = FinanceMath.debtTotals(visibleList)
         val totalOpen = totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum()
         val summary = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); background = rounded(Color.WHITE, 22, Color.rgb(228, 236, 231)) }
         val summaryHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -382,11 +431,11 @@ class MainActivity : Activity() {
         val entriesHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(4), 0, dp(8)) }
         entriesHeading.addView(label("🧾", 19f)); entriesHeading.addView(label("  Despesas do mês", 18f, ink, true))
         content.addView(entriesHeading)
-        if (list.isEmpty()) {
-            val empty = TextView(this).apply { text = "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
+        if (visibleList.isEmpty()) {
+            val empty = TextView(this).apply { text = if (selectedUserFilter.equals("Todos", true)) "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar." else "Nenhuma despesa encontrada para $selectedUserFilter neste mês."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
             content.addView(empty, cardParams())
         }
-        list.forEach { e ->
+        visibleList.forEach { e ->
             val cardBackground = when { e.isPaid -> greenLight; e.isArrears -> Color.rgb(255, 247, 237); else -> Color.WHITE }
             val cardStroke = when { e.isPaid -> Color.rgb(134, 239, 172); e.isArrears -> Color.rgb(253, 186, 116); else -> Color.rgb(229, 236, 232) }
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(cardBackground, 19, cardStroke) }
@@ -579,8 +628,8 @@ class MainActivity : Activity() {
     )
 
     private fun chooseDriveBackup() {
-        AlertDialog.Builder(this).setTitle("Vincular backup")
-            .setItems(arrayOf("Selecionar arquivo JSON existente", "Criar novo arquivo JSON")) { _, choice ->
+        AlertDialog.Builder(this).setTitle("Arquivo de backup e sincronização")
+            .setItems(arrayOf("Selecionar JSON existente", "Criar novo JSON")) { _, choice ->
                 val action = if (choice == 0) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT
                 val intent = Intent(action).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -594,10 +643,15 @@ class MainActivity : Activity() {
 
     private fun importBackup() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+        AlertDialog.Builder(this).setTitle("Importar arquivo JSON")
+            .setMessage("O arquivo será mesclado com os dados deste aparelho. Deseja também defini-lo como arquivo permanente de backup e sincronização?")
+            .setNegativeButton("Importar somente") { _, _ -> startActivityForResult(intent, REQUEST_IMPORT_BACKUP) }
+            .setPositiveButton("Importar e vincular") { _, _ -> startActivityForResult(intent, REQUEST_LINK_BACKUP) }
+            .setNeutralButton("Cancelar", null).show()
     }
 
     private fun exportBackup() {
@@ -609,13 +663,30 @@ class MainActivity : Activity() {
     }
 
     private fun backupJson(): JSONObject {
-        val backup = JSONObject().put("schemaVersion", 2)
+        val backup = JSONObject().put("schemaVersion", FinanceMath.CURRENT_BACKUP_SCHEMA)
         prefs.all.forEach { (k, v) -> if ((monthKeyPattern.matches(k) || k == extraUsersPreference || k == categoriesPreference) && v is String) backup.put(k, v) }
         return backup
     }
 
     private fun readBackup(text: String): BackupData {
         val root = JSONObject(text)
+        val rootKeys = mutableSetOf<String>()
+        val keyIterator = root.keys()
+        while (keyIterator.hasNext()) rootKeys.add(keyIterator.next())
+        if (!FinanceMath.hasRecognizedBackupKeys(rootKeys)) {
+            throw IllegalArgumentException("O arquivo JSON não contém dados reconhecidos de backup.")
+        }
+        val schemaValue = root.opt("schemaVersion")
+        val schemaVersion = when {
+            !root.has("schemaVersion") || root.isNull("schemaVersion") -> null
+            schemaValue is Number && schemaValue.toDouble().isFinite() &&
+                schemaValue.toDouble() % 1.0 == 0.0 &&
+                schemaValue.toDouble() in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() -> schemaValue.toInt()
+            else -> throw IllegalArgumentException("Versão do backup inválida")
+        }
+        if (!FinanceMath.isSupportedBackupSchema(schemaVersion)) {
+            throw IllegalArgumentException("Este backup usa uma versão mais recente ou incompatível (v$schemaVersion). Atualize o aplicativo antes de importar.")
+        }
         val months = linkedMapOf<String, List<Expense>>()
         val keys = root.keys()
         while (keys.hasNext()) {
@@ -669,9 +740,10 @@ class MainActivity : Activity() {
         return BackupData(months, additionalUsers(), categories())
     }
 
-    private fun syncBackup(uri: Uri, writeBack: Boolean) {
+    private fun syncBackup(uri: Uri, writeBack: Boolean, onSuccess: (() -> Unit)? = null) {
         try {
-            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Arquivo vazio")
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado.")
             val fileData = readBackup(raw)
             val appData = localBackupData()
             val initial = FinanceMath.mergeBackupMonths(appData.months, fileData.months)
@@ -680,15 +752,25 @@ class MainActivity : Activity() {
                 if (index >= initial.conflicts.size) {
                     val merged = FinanceMath.mergeBackupMonths(appData.months, fileData.months, choices)
                     merged.months.forEach { (monthKey, expenses) ->
-                        val m = monthKey.substring(5, 7).toInt(); val y = monthKey.substring(0, 4).toInt()
-                        save(expenses, m, y)
+                        val m = monthKey.substring(5, 7).toInt()
+                        val y = monthKey.substring(0, 4).toInt()
+                        save(expenses, m, y, updateBackup = false)
                     }
                     val users = (appData.users + fileData.users).distinctBy { it.lowercase(Locale.ROOT) }
                     val cats = (appData.categories + fileData.categories).distinctBy { it.lowercase(Locale.ROOT) }
-                    prefs.edit().putString(extraUsersPreference, JSONArray().apply { users.forEach { put(it) } }.toString())
-                        .putString(categoriesPreference, JSONArray().apply { cats.forEach { put(it) } }.toString()).apply()
-                    if (writeBack) writeBackupToDrive(uri, showToast = false)
-                    toast(if (initial.conflicts.isEmpty()) "Sincronização concluída. As despesas dos dois locais foram mescladas." else "Sincronização concluída com as escolhas de conflito selecionadas.")
+                    prefs.edit()
+                        .putString(extraUsersPreference, JSONArray().apply { users.forEach { put(it) } }.toString())
+                        .putString(categoriesPreference, JSONArray().apply { cats.forEach { put(it) } }.toString())
+                        .apply()
+                    if (writeBack) {
+                        writeBackupToDrive(uri, showToast = true) { success ->
+                            if (success) onSuccess?.invoke()
+                            else toast("Os dados foram importados, mas o arquivo não pôde ser atualizado. Ele não foi vinculado como backup.")
+                        }
+                    } else {
+                        onSuccess?.invoke()
+                    }
+                    toast(if (initial.conflicts.isEmpty()) "Importação/sincronização concluída. Dados mesclados." else "Sincronização concluída com as escolhas de conflito.")
                     render()
                     return
                 }
@@ -700,8 +782,12 @@ class MainActivity : Activity() {
                     .setNeutralButton("Cancelar sincronização", null).show()
             }
             resolveAt(0)
-        } catch (_: Exception) {
-            toast("Não foi possível ler o backup JSON. Nenhum dado local foi alterado.")
+        } catch (e: SecurityException) {
+            toast("Sem permissão para ler o JSON. Selecione novamente o arquivo e conceda acesso.")
+        } catch (e: org.json.JSONException) {
+            toast("O arquivo selecionado não é um JSON válido ou está corrompido. Nenhum dado local foi alterado.")
+        } catch (e: Exception) {
+            toast("Falha ao importar/sincronizar: ${e.message ?: "erro desconhecido"}. Nenhum dado local foi alterado.")
         }
     }
 
@@ -713,26 +799,27 @@ class MainActivity : Activity() {
         try {
             when (requestCode) {
                 REQUEST_LINK_BACKUP -> {
-                    val persistent = persistUriPermission(data)
-                    val old = prefs.getString(driveBackupPreference, null)
-                    if (persistent) {
-                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                    val access = persistUriPermission(data)
+                    if (!access.canRead) throw SecurityException("O seletor não concedeu leitura persistente.")
+                    if (!access.canWrite) throw SecurityException("O seletor concedeu somente leitura. Escolha um arquivo/local com permissão de gravação.")
+                    syncBackup(uri, writeBack = true) {
+                        val old = prefs.getString(driveBackupPreference, null)
                         prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
                         render()
                     }
-                    syncBackup(uri, writeBack = persistent)
-                    if (!persistent) toast("Acesso temporário ao arquivo; use Sincronizar enquanto o arquivo estiver selecionado.")
                 }
                 REQUEST_CREATE_BACKUP -> {
-                    val persistent = persistUriPermission(data)
+                    val access = persistUriPermission(data)
+                    if (!access.canRead || !access.canWrite) throw SecurityException("Não foi possível obter permissão permanente de leitura e gravação.")
                     val old = prefs.getString(driveBackupPreference, null)
-                    if (persistent) {
-                        if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
-                        prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                    writeBackupToDrive(uri, showToast = true) { success ->
+                        if (success) {
+                            prefs.edit().putString(driveBackupPreference, uri.toString()).apply()
+                            if (old != null && old != uri.toString()) runCatching { releaseUriPermission(Uri.parse(old)) }
+                            render()
+                        }
                     }
-                    render()
-                    writeBackupToDrive(uri, showToast = true)
-                    if (!persistent) toast("Backup exportado uma vez. O Android não autorizou manter o vínculo contínuo.")
                 }
                 REQUEST_IMPORT_BACKUP -> syncBackup(uri, writeBack = false)
                 REQUEST_EXPORT_BACKUP -> {
@@ -748,88 +835,168 @@ class MainActivity : Activity() {
                     toast("Relatório PDF salvo.")
                 }
             }
-        } catch (_: Exception) { toast("Não foi possível acessar o arquivo escolhido.") }
+        } catch (e: Exception) {
+            toast("Não foi possível concluir a operação: ${e.message ?: "verifique as permissões do arquivo"}.")
+        }
     }
 
-    private fun persistUriPermission(data: Intent): Boolean {
-        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val canRead = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
-        val canWrite = flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
-        return canRead && canWrite && runCatching { contentResolver.takePersistableUriPermission(data.data!!, flags); true }.getOrDefault(false)
+    private data class UriAccess(val canRead: Boolean, val canWrite: Boolean)
+
+    private fun persistUriPermission(data: Intent): UriAccess {
+        val uri = data.data ?: return UriAccess(false, false)
+        val offeredFlags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (offeredFlags != 0) runCatching { contentResolver.takePersistableUriPermission(uri, offeredFlags) }
+        val persisted = contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri }
+        return UriAccess(persisted?.isReadPermission == true, persisted?.isWritePermission == true)
     }
 
     private fun releaseUriPermission(uri: Uri) {
-        runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        runCatching { contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
     }
 
-    private fun writeBackupToDrive(uri: Uri, showToast: Boolean) {
+    private fun writeBackupToDrive(uri: Uri, showToast: Boolean, onComplete: ((Boolean) -> Unit)? = null) {
         val payload = backupJson().toString(2)
         backupExecutor.execute {
             val result = runCatching {
-                val output = contentResolver.openOutputStream(uri, "w") ?: error("Não foi possível abrir o arquivo")
-                output.use { stream -> OutputStreamWriter(stream, Charsets.UTF_8).use { it.write(payload) } }
+                val output = contentResolver.openOutputStream(uri, "rwt") ?: error("Não foi possível abrir o arquivo para gravação")
+                output.use { stream -> OutputStreamWriter(stream, Charsets.UTF_8).use { it.write(payload); it.flush() } }
             }
-            if (showToast || result.isFailure) runOnUiThread {
-                toast(if (result.isSuccess) "Backup no Drive atualizado." else "Não foi possível atualizar o Drive. Os dados locais foram mantidos.")
+            if (showToast || result.isFailure || onComplete != null) runOnUiThread {
+                if (showToast || result.isFailure) {
+                    toast(if (result.isSuccess) "Backup de sincronização atualizado." else "Falha ao atualizar o backup: ${result.exceptionOrNull()?.message ?: "sem permissão de gravação"}.")
+                }
+                onComplete?.invoke(result.isSuccess)
             }
         }
     }
 
+    private fun reportFilterFileSuffix(): String =
+        if (selectedUserFilter.equals("Todos", true)) "todos"
+        else selectedUserFilter.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
     private fun showReportOptions() {
-        AlertDialog.Builder(this).setTitle("Relatório de ${key()}")
+        AlertDialog.Builder(this).setTitle("Relatório de ${key()} · $selectedUserFilter")
             .setItems(arrayOf("Salvar PDF no celular ou Drive", "Compartilhar PDF")) { _, choice ->
                 if (choice == 0) saveReport() else shareReport()
             }.setNegativeButton("Cancelar", null).show()
     }
 
     private fun reportPdf(): ByteArray {
-        val rows = expenses()
-        val totals = FinanceMath.debtTotals(rows)
+        // Export the same filtered projection shown on screen.
+        val expenseRows = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)
+        val rows = FinanceMath.reportRows(expenseRows)
+        val totals = FinanceMath.debtTotals(expenseRows)
         val pageWidth = 595
         val pageHeight = 842
-        val margin = 42f
-        val body = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(29, 45, 38); textSize = 11f }
-        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = green; textSize = 19f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-        val bold = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 11f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-        val lines = mutableListOf<Pair<String, android.graphics.Paint>>()
-        lines.add("FINANÇAS DA FAMÍLIA · ${key()}" to titlePaint)
-        lines.add("Registros: ${rows.size} · Pago: ${money(rows.filter { it.isPaid }.sumOf { it.amount })} · Em aberto: ${money(rows.filterNot { it.isPaid }.sumOf { it.amount })}" to bold)
-        lines.add("Anny deve ${money(totals.annyOwes)} · Rodolpho deve ${money(totals.rodolphoOwes)}" to body)
-        lines.add((if (totals.settlementPayer == null) "Despesas iguais" else "${totals.settlementPayer} paga ${totals.settlementReceiver}: ${money(totals.settlementAmount)}") to bold)
-        totals.thirdPartiesOwe.forEach { (name, amount) -> lines.add("$name deve: ${money(amount)}" to body) }
-        val openDebt = totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum()
-        lines.add("TOTAL DEVIDO / A PAGAR: ${money(openDebt)}" to bold)
-        lines.add("" to body)
-        rows.forEach { e ->
-            val part = if (e.totalInstallments > 1) " · ${e.installmentNumber}/${e.totalInstallments}" else " · à vista"
-            val state = if (e.isPaid) "PAGO" else "EM ABERTO"
-            lines.add("${e.title} · ${money(e.amount)} · ${FinanceMath.formatPurchaseDate(e.purchaseDate)}$part · $state" to if (e.isPaid) bold else body)
-            val detail = if (e.kind == "Terceiro") "Deve: ${e.debtor}" else "${e.kind} · ${e.category.ifBlank { "Sem categoria" }} · Pago por ${e.payer}"
-            lines.add("   $detail${if (e.isArrears) " · EM ATRASO" else ""}" to body)
+        val margin = 34f
+        val right = pageWidth - margin
+        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = green; textSize = 18f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        val sectionPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink; textSize = 9f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(43, 55, 48); textSize = 8.5f }
+        val smallPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(92, 105, 97); textSize = 7.5f }
+        val whitePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 8f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
         val doc = PdfDocument()
-        var pageNumber = 1
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-        var y = margin
-        lines.forEach { (line, paint) ->
-            if (line.isEmpty()) { y += 12f; return@forEach }
-            var remaining = line
-            while (remaining.isNotEmpty()) {
-                if (y > pageHeight - margin) {
-                    doc.finishPage(page); pageNumber++
-                    page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-                    y = margin
+        var pageNumber = 0
+        var page: PdfDocument.Page? = null
+        var y = 0f
+        val rowHeight = 33f
+        val colDate = margin
+        val colDescription = margin + 60f
+        val colCategory = margin + 236f
+        val colPayer = margin + 326f
+        val colValue = margin + 418f
+        val colStatus = margin + 483f
+
+        fun drawHeader(current: PdfDocument.Page, continuation: Boolean) {
+            val canvasPage = current.canvas
+            if (!continuation) {
+                canvasPage.drawText("FINANÇAS DA FAMÍLIA · ${key()}", margin, y, titlePaint)
+                y += 25f
+                canvasPage.drawText("Relatório mensal detalhado · Usuário: $selectedUserFilter", margin, y, smallPaint)
+                y += 18f
+                val paid = expenseRows.filter { it.isPaid }.sumOf { it.amount }
+                val open = expenseRows.filterNot { it.isPaid }.sumOf { it.amount }
+                canvasPage.drawText("Registros: ${expenseRows.size}     Pago: ${money(paid)}     Em aberto: ${money(open)}", margin, y, sectionPaint)
+                y += 15f
+                canvasPage.drawText("Anny deve: ${money(totals.annyOwes)}     Rodolpho deve: ${money(totals.rodolphoOwes)}", margin, y, bodyPaint)
+                y += 13f
+                val settlement = if (totals.settlementPayer == null) "Acerto líquido: sem diferença" else "Acerto líquido: ${totals.settlementPayer} paga ${totals.settlementReceiver}: ${money(totals.settlementAmount)}"
+                canvasPage.drawText(settlement, margin, y, sectionPaint)
+                y += 13f
+                totals.thirdPartiesOwe.forEach { (name, amount) ->
+                    canvasPage.drawText("Terceiro · $name deve: ${money(amount)}", margin, y, bodyPaint)
+                    y += 11f
                 }
-                val chars = paint.breakText(remaining, true, pageWidth - margin * 2, null).coerceAtLeast(1)
-                page.canvas.drawText(remaining.substring(0, chars), margin, y, paint)
-                remaining = remaining.substring(chars).trimStart()
-                y += if (paint === titlePaint) 30f else 20f
+                canvasPage.drawText("TOTAL DEVIDO / A PAGAR: ${money(totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum())}", margin, y, sectionPaint)
+                y += 17f
+            } else {
+                canvasPage.drawText("FINANÇAS DA FAMÍLIA · ${key()} (continuação)", margin, y, sectionPaint)
+                y += 17f
             }
+            val headerRect = android.graphics.RectF(margin, y - 10f, right, y + 12f)
+            val headerFill = android.graphics.Paint().apply { color = green }
+            canvasPage.drawRect(headerRect, headerFill)
+            canvasPage.drawText("DATA", colDate + 4f, y + 4f, whitePaint)
+            canvasPage.drawText("DESCRIÇÃO / DETALHES", colDescription + 4f, y + 4f, whitePaint)
+            canvasPage.drawText("CATEGORIA / PARC.", colCategory + 4f, y + 4f, whitePaint)
+            canvasPage.drawText("PAGO POR", colPayer + 4f, y + 4f, whitePaint)
+            canvasPage.drawText("VALOR", colValue + 6f, y + 4f, whitePaint)
+            canvasPage.drawText("STATUS", colStatus + 2f, y + 4f, whitePaint)
+            y += 18f
         }
-        doc.finishPage(page)
+
+        fun newPage(continuation: Boolean) {
+            if (page != null) doc.finishPage(page!!)
+            pageNumber++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            y = margin + 9f
+            drawHeader(page!!, continuation)
+        }
+
+        fun fitText(text: String, paint: android.graphics.Paint, maxWidth: Float): String {
+            if (paint.measureText(text) <= maxWidth) return text
+            var result = text
+            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
+            return result + "…"
+        }
+
+        newPage(false)
+        rows.forEachIndexed { index, row ->
+            if (y + rowHeight > pageHeight - margin) newPage(true)
+            val canvasPage = page!!.canvas
+            val top = y - 10f
+            val background = android.graphics.Paint().apply {
+                color = if (index % 2 == 0) Color.rgb(248, 250, 249) else Color.rgb(235, 241, 237)
+            }
+            canvasPage.drawRect(margin, top, right, top + rowHeight, background)
+            val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
+            canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
+
+            canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
+            canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
+            canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
+            canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
+            canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
+            canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
+            val amountText = money(row.amountCents)
+            val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+            canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
+            val statusPaint = android.graphics.Paint(smallPaint).apply {
+                color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
+            y += rowHeight
+        }
+        if (rows.isEmpty()) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
+        doc.finishPage(page!!)
         val out = ByteArrayOutputStream()
-        doc.writeTo(out); doc.close()
+        doc.writeTo(out)
+        doc.close()
         return out.toByteArray()
     }
 
@@ -837,13 +1004,13 @@ class MainActivity : Activity() {
         pendingReport = reportPdf()
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "application/pdf"
-            putExtra(Intent.EXTRA_TITLE, "relatorio-despesas-${key()}.pdf")
+            putExtra(Intent.EXTRA_TITLE, "relatorio-despesas-${key()}-${reportFilterFileSuffix()}.pdf")
         }
         startActivityForResult(intent, REQUEST_SAVE_REPORT)
     }
 
     private fun shareReport() {
-        val reportFile = File(cacheDir, "relatorio-despesas-${key()}.pdf")
+        val reportFile = File(cacheDir, "relatorio-despesas-${key()}-${reportFilterFileSuffix()}.pdf")
         reportFile.parentFile?.mkdirs()
         reportFile.writeBytes(reportPdf())
         val uri = Uri.parse("content://${packageName}.reports/report/${reportFile.name}")

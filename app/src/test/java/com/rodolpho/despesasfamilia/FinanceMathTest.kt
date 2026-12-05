@@ -6,6 +6,79 @@ import org.junit.Test
 
 class FinanceMathTest {
     @Test
+    fun userFilterOptionsIncludeRegisteredUsersAndRemoveBlanksAndDuplicates() {
+        assertEquals(
+            listOf("Todos", "Anny", "Rodolpho", "Maya", "João"),
+            FinanceMath.userFilterOptions(listOf(" Maya ", "maya", "", "  ", "João", "Anny", "RODOLPHO"))
+        )
+    }
+
+    @Test
+    fun userFilterTodosKeepsEveryExpenseInOriginalOrder() {
+        val rows = listOf(
+            expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "one"),
+            expense("Terceiro", 200, debtor = "Maya").copy(id = "two"),
+            expense("Exclusiva", 300, payer = "Anny", debtor = "Anny").copy(id = "three")
+        )
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, "Todos"))
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, null))
+    }
+
+    @Test
+    fun userFilterMatchesPayerOrDebtorCaseInsensitively() {
+        val rows = listOf(
+            expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "rod"),
+            expense("Terceiro", 200, payer = "Outro", debtor = "Maya").copy(id = "maya"),
+            expense("Exclusiva", 300, payer = "Outro", debtor = "Anny").copy(id = "anny")
+        )
+        assertEquals(listOf("rod"), FinanceMath.filterExpensesByUser(rows, "rodolpho").map { it.id })
+        assertEquals(listOf("anny"), FinanceMath.filterExpensesByUser(rows, "ANNY").map { it.id })
+        assertEquals(listOf("maya"), FinanceMath.filterExpensesByUser(rows, "Maya").map { it.id })
+        assertEquals(3, rows.size)
+        assertEquals(listOf("rod", "maya", "anny"), rows.map { it.id })
+    }
+
+    @Test
+    fun userFilterDoesNotMatchUnrelatedOrBlankUser() {
+        val rows = listOf(expense("Compartilhada", 100, payer = "Rodolpho"))
+        assertEquals(emptyList<Expense>(), FinanceMath.filterExpensesByUser(rows, "Maya"))
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, " "))
+    }
+
+    @Test
+    fun userFilterTrimsStoredNamesAndSelectedNameWithoutMutatingSource() {
+        val row = expense("Terceiro", 250, payer = " Outro ", debtor = "  Maya  ").copy(id = "padded")
+        val rows = listOf(row)
+        assertEquals(listOf("padded"), FinanceMath.filterExpensesByUser(rows, " Maya ").map { it.id })
+        assertEquals(listOf("padded"), FinanceMath.filterExpensesByUser(rows, "Outro").map { it.id })
+        assertEquals(" Outro ", rows.single().payer)
+        assertEquals("  Maya  ", rows.single().debtor)
+    }
+
+    @Test
+    fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("extra_users")))
+        assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("expense_categories")))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(emptySet()))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(setOf("random", "metadata")))
+        assertEquals(false, FinanceMath.hasRecognizedBackupKeys(setOf("2026-13")))
+    }
+
+    @Test
+    fun backupSchemaAcceptsLegacyAndKnownVersionsButRejectsInvalidOrFutureVersions() {
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(null))
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(1))
+        assertEquals(true, FinanceMath.isSupportedBackupSchema(2))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(0))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(-1))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(3))
+        assertEquals(false, FinanceMath.isSupportedBackupSchema(99))
+    }
+
+
+    @Test
     fun parsesBrazilianAndDecimalAmountsWithoutLosingCents() {
         assertEquals(123456L, FinanceMath.parseMoneyToCents("R$ 1.234,56"))
         assertEquals(1250L, FinanceMath.parseMoneyToCents("12.50"))
@@ -246,6 +319,72 @@ class FinanceMathTest {
         assertEquals("Total em aberto: 3000", lines[4])
         assert(lines.any { it.contains("Escola · 04/12/2026") && it.endsWith("PAGO") })
         assert(lines.any { it.contains("Mercado · 03/12/2026") && it.endsWith("EM ABERTO") })
+    }
+
+    @Test
+    fun backupMergeKeepsMonthsSeparateAndIsIdempotent() {
+        val december = expense("Compartilhada", 1_250).copy(id = "dec", title = "Dezembro")
+        val january = expense("Filho", 2_500).copy(id = "jan", title = "Janeiro")
+        val fileOnly = expense("Exclusiva", 3_000).copy(id = "remote", title = "Importada")
+        val app = mapOf("2026-12" to listOf(december), "2027-01" to listOf(january))
+        val file = mapOf("2026-12" to listOf(fileOnly), "2027-02" to listOf(fileOnly.copy(id = "feb")))
+        val merged = FinanceMath.mergeBackupMonths(app, file)
+        assertEquals(setOf("2026-12", "2027-01", "2027-02"), merged.months.keys)
+        assertEquals(setOf("dec", "remote"), merged.months.getValue("2026-12").map { it.id }.toSet())
+        assertEquals(listOf("jan"), merged.months.getValue("2027-01").map { it.id })
+        assertEquals(listOf("feb"), merged.months.getValue("2027-02").map { it.id })
+        val repeated = FinanceMath.mergeBackupMonths(merged.months, file)
+        assertEquals(merged.months, repeated.months)
+        assertEquals(0, repeated.conflicts.size)
+    }
+
+    @Test
+    fun backupMergeResolvesSeveralConflictsIndependentlyAndPreservesUnchangedRows() {
+        val first = expense("Compartilhada", 1_000).copy(id = "first", title = "Primeira")
+        val second = expense("Filho", 2_000).copy(id = "second", title = "Segunda")
+        val untouched = expense("Exclusiva", 3_000).copy(id = "untouched", title = "Sem conflito")
+        val remoteFirst = first.copy(amount = 1_100, title = "Primeira arquivo")
+        val remoteSecond = second.copy(amount = 2_200, title = "Segunda arquivo")
+        val local = mapOf("2026-12" to listOf(first, second, untouched))
+        val remote = mapOf("2026-12" to listOf(remoteFirst, remoteSecond))
+        val unresolved = FinanceMath.mergeBackupMonths(local, remote)
+        assertEquals(2, unresolved.conflicts.size)
+        val choices = unresolved.conflicts.associate { conflict ->
+            conflict.key to if (conflict.appExpense.id == "first") BackupConflictChoice.FILE else BackupConflictChoice.APP
+        }
+        val resolved = FinanceMath.mergeBackupMonths(local, remote, choices).months.getValue("2026-12")
+        assertEquals("Primeira arquivo", resolved.first { it.id == "first" }.title)
+        assertEquals(1_100L, resolved.first { it.id == "first" }.amount)
+        assertEquals("Segunda", resolved.first { it.id == "second" }.title)
+        assertEquals(2_000L, resolved.first { it.id == "second" }.amount)
+        assertEquals(untouched, resolved.first { it.id == "untouched" })
+    }
+
+    @Test
+    fun reportTableRowsAreChronologicalAndExposeAllRequestedColumns() {
+        val arrears = expense("Terceiro", 4_500, debtor = "Maria").copy(
+            id = "arrears", title = "Conta antiga", category = "Serviços", purchaseDate = "2026-12-01", isArrears = true
+        )
+        val paidInstallment = expense("Filho", 2_000, payer = "Anny").copy(
+            id = "paid", title = "Escola", category = "Educação", purchaseDate = "2026-12-02",
+            isPaid = true, totalInstallments = 3, installmentNumber = 2
+        )
+        val open = expense("Compartilhada", 1_000).copy(
+            id = "open", title = "Mercado", category = "", purchaseDate = "2026-12-03"
+        )
+        val rows = FinanceMath.reportRows(listOf(open, paidInstallment, arrears))
+        assertEquals(listOf("arrears", "paid", "open"), rows.map { it.expenseId })
+        assertEquals("01/12/2026", rows[0].purchaseDate)
+        assertEquals("Conta antiga", rows[0].description)
+        assertEquals("Devedor: Maria", rows[0].detail)
+        assertEquals("Serviços", rows[0].category)
+        assertEquals("ATRASO", rows[0].status)
+        assertEquals("Parc. 2/3", rows[1].installmentLabel)
+        assertEquals("Anny", rows[1].payer)
+        assertEquals("PAGO", rows[1].status)
+        assertEquals("Sem categoria", rows[2].category)
+        assertEquals(1_000L, rows[2].amountCents)
+        assertEquals("ABERTO", rows[2].status)
     }
 
     private fun expense(

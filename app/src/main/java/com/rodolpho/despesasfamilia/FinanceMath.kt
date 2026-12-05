@@ -62,7 +62,50 @@ enum class BackupConflictChoice { APP, FILE }
 
 data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflicts: List<ExpenseConflict>)
 
+data class ReportRow(
+    val expenseId: String,
+    val purchaseDate: String,
+    val description: String,
+    val detail: String,
+    val category: String,
+    val payer: String,
+    val installmentLabel: String,
+    val amountCents: Long,
+    val status: String
+)
+
 object FinanceMath {
+    const val CURRENT_BACKUP_SCHEMA = 2
+
+    /** Stable filter options; removes blank names and case-insensitive duplicates. */
+    fun userFilterOptions(additionalUsers: Iterable<String>): List<String> {
+        val seen = mutableSetOf<String>()
+        return (listOf("Todos", "Anny", "Rodolpho") + additionalUsers.map(String::trim))
+            .filter(String::isNotBlank)
+            .filter { seen.add(it.lowercase(Locale.ROOT)) }
+    }
+
+    /** Presentation-only projection. Matches the selected payer or debtor. */
+    fun filterExpensesByUser(expenses: List<Expense>, user: String?): List<Expense> {
+        val selected = user?.trim().orEmpty()
+        if (selected.isBlank() || selected.equals("Todos", ignoreCase = true)) return expenses.toList()
+        return expenses.filter { expense ->
+            expense.payer.trim().equals(selected, ignoreCase = true) ||
+                expense.debtor.trim().equals(selected, ignoreCase = true)
+        }
+    }
+
+    /** Missing version means a legacy backup; reject invalid and newer unknown schemas. */
+    fun isSupportedBackupSchema(version: Int?): Boolean =
+        version == null || version in 1..CURRENT_BACKUP_SCHEMA
+
+    /** Reject arbitrary JSON documents before treating them as an empty backup. */
+    fun hasRecognizedBackupKeys(keys: Set<String>): Boolean {
+        val monthKey = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
+        return "schemaVersion" in keys || "extra_users" in keys ||
+            "expense_categories" in keys || keys.any(monthKey::matches)
+    }
+
     private val brlWithComma = Regex("^(?:[0-9]+|[0-9]{1,3}(?:\\.[0-9]{3})+)(?:,[0-9]{1,2})?$")
     private val decimalOrWhole = Regex("^[0-9]+(?:\\.[0-9]{1,2})?$")
     private val groupedThousands = Regex("^[0-9]{1,3}(?:\\.[0-9]{3})+$")
@@ -190,6 +233,32 @@ object FinanceMath {
         }
         return BackupMergeResult(merged, conflicts)
     }
+
+    /** Creates display-ready rows for the PDF expense table. */
+    fun reportRows(expenses: List<Expense>): List<ReportRow> =
+        expenses.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) })
+            .map { expense ->
+                val detail = when (expense.kind) {
+                    "Terceiro" -> "Devedor: ${expense.debtor.ifBlank { "Não informado" }}"
+                    "Exclusiva" -> "Exclusiva: ${expense.debtor.ifBlank { "Não informado" }}"
+                    else -> expense.kind
+                }
+                ReportRow(
+                    expenseId = expense.id,
+                    purchaseDate = formatPurchaseDate(expense.purchaseDate),
+                    description = expense.title,
+                    detail = detail,
+                    category = expense.category.ifBlank { "Sem categoria" },
+                    payer = expense.payer,
+                    installmentLabel = if (expense.totalInstallments > 1) "Parc. ${expense.installmentNumber}/${expense.totalInstallments}" else "À vista",
+                    amountCents = expense.amount,
+                    status = when {
+                        expense.isPaid -> "PAGO"
+                        expense.isArrears -> "ATRASO"
+                        else -> "ABERTO"
+                    }
+                )
+            }
 
     fun reportLines(expenses: List<Expense>): List<String> = buildList {
         add("RELATÓRIO DE DESPESAS")
