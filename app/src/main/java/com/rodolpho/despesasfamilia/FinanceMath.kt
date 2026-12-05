@@ -77,6 +77,16 @@ data class ReportRow(
 object FinanceMath {
     const val CURRENT_BACKUP_SCHEMA = 2
 
+    /** Presentation-only projection. Matches the selected payer or debtor. */
+    fun filterExpensesByUser(expenses: List<Expense>, user: String?): List<Expense> {
+        val selected = user?.trim().orEmpty()
+        if (selected.isBlank() || selected.equals("Todos", ignoreCase = true)) return expenses.toList()
+        return expenses.filter { expense ->
+            expense.payer.equals(selected, ignoreCase = true) ||
+                expense.debtor.equals(selected, ignoreCase = true)
+        }
+    }
+
     /** Missing version means a legacy backup; reject invalid and newer unknown schemas. */
     fun isSupportedBackupSchema(version: Int?): Boolean =
         version == null || version in 1..CURRENT_BACKUP_SCHEMA
