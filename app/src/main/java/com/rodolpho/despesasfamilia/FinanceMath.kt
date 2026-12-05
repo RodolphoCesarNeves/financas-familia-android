@@ -62,6 +62,10 @@ enum class BackupConflictChoice { APP, FILE }
 
 data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflicts: List<ExpenseConflict>)
 
+data class ExpenseGroup(val title: String, val expenses: List<Expense>) {
+    val totalCents: Long get() = expenses.sumOf { it.amount.coerceAtLeast(0) }
+}
+
 data class ReportRow(
     val expenseId: String,
     val purchaseDate: String,
@@ -321,6 +325,24 @@ object FinanceMath {
             kind == "Terceiro" -> "🤝"
             else -> "🛒"
         }
+    }
+
+    /** Groups the supplied (already filtered) expenses by payer, or debtor for third-party rows. */
+    fun groupExpensesByUser(expenses: List<Expense>): List<ExpenseGroup> {
+        val grouped = linkedMapOf<String, Pair<String, MutableList<Expense>>>()
+        expenses.forEach { expense ->
+            val title = if (expense.kind == "Terceiro") {
+                "Devedor: ${expense.debtor.trim().ifBlank { "Não informado" }}"
+            } else {
+                "Pago por: ${expense.payer.trim().ifBlank { "Não informado" }}"
+            }
+            val key = title.lowercase(Locale.ROOT)
+            val entry = grouped.getOrPut(key) { title to mutableListOf() }
+            entry.second.add(expense)
+        }
+        return grouped.values.map { (title, rows) ->
+            ExpenseGroup(title, rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }))
+        }.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
     /** Groups monthly expense amounts by category, merging names case-insensitively. */

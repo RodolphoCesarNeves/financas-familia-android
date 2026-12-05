@@ -451,7 +451,17 @@ class MainActivity : Activity() {
             val empty = TextView(this).apply { text = if (selectedUserFilter.equals("Todos", true)) "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar." else "Nenhuma despesa encontrada para $selectedUserFilter neste mês."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
             content.addView(empty, cardParams())
         }
-        visibleList.forEach { e ->
+        FinanceMath.groupExpensesByUser(visibleList).forEach { group ->
+            val groupHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = rounded(greenLight, 14)
+            }
+            groupHeader.addView(label(group.title, 14f, green, true), LinearLayout.LayoutParams(0, -2, 1f))
+            groupHeader.addView(label(money(group.totalCents), 13f, green, true))
+            content.addView(groupHeader, cardParams())
+            group.expenses.forEach { e ->
             val cardBackground = when { e.isPaid -> greenLight; e.isArrears -> Color.rgb(255, 247, 237); else -> Color.WHITE }
             val cardStroke = when { e.isPaid -> Color.rgb(134, 239, 172); e.isArrears -> Color.rgb(253, 186, 116); else -> Color.rgb(229, 236, 232) }
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(cardBackground, 19, cardStroke) }
@@ -490,6 +500,7 @@ class MainActivity : Activity() {
             actions.addView(paid, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
             card.addView(actions)
             content.addView(card, cardParams())
+            }
         }
         if (list.isNotEmpty()) {
             val clear = Button(this).apply { text = "Limpar todas as despesas do mês"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Apagar todas as despesas de ${months[month-1]} e seus atrasos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Apagar tudo") { _, _ -> expenses().map { it.id }.distinct().forEach(::deleteExpenseEverywhere); render() }.show() } }
@@ -900,7 +911,7 @@ class MainActivity : Activity() {
     private fun reportPdf(): ByteArray {
         // Export the same filtered projection shown on screen.
         val expenseRows = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)
-        val rows = FinanceMath.reportRows(expenseRows)
+        val groupedRows = FinanceMath.groupExpensesByUser(expenseRows).map { group -> group to FinanceMath.reportRows(group.expenses) }
         val totals = FinanceMath.debtTotals(expenseRows)
         val pageWidth = 595
         val pageHeight = 842
@@ -927,6 +938,13 @@ class MainActivity : Activity() {
         val colValue = margin + 418f
         val colStatus = margin + 483f
 
+        fun fitText(text: String, paint: android.graphics.Paint, maxWidth: Float): String {
+            if (paint.measureText(text) <= maxWidth) return text
+            var result = text
+            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
+            return result + "…"
+        }
+
         fun drawHeader(current: PdfDocument.Page, continuation: Boolean) {
             val canvasPage = current.canvas
             if (!continuation) {
@@ -948,7 +966,27 @@ class MainActivity : Activity() {
                     y += 11f
                 }
                 canvasPage.drawText("TOTAL DEVIDO / A PAGAR: ${money(totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum())}", margin, y, sectionPaint)
-                y += 17f
+                y += 16f
+                val topCategories = FinanceMath.categoryTotals(expenseRows).take(5)
+                if (topCategories.isNotEmpty()) {
+                    canvasPage.drawText("MAIORES GASTOS POR CATEGORIA", margin, y, sectionPaint)
+                    y += 13f
+                    val maxCategory = topCategories.maxOf { it.second }.coerceAtLeast(1L)
+                    val barX = margin + 145f
+                    val maxBarWidth = 230f
+                    val barBackground = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(229, 236, 232) }
+                    val barFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = green }
+                    topCategories.forEach { (name, amount) ->
+                        canvasPage.drawText(fitText(name, smallPaint, 135f), margin, y + 7f, smallPaint)
+                        val barWidth = maxBarWidth * amount.toFloat() / maxCategory.toFloat()
+                        canvasPage.drawRect(barX, y, barX + maxBarWidth, y + 9f, barBackground)
+                        canvasPage.drawRect(barX, y, barX + barWidth, y + 9f, barFill)
+                        val percent = (amount * 100.0 / expenseRows.sumOf { it.amount.coerceAtLeast(0) }.coerceAtLeast(1L)).toInt()
+                        canvasPage.drawText("${money(amount)} · $percent%", barX + maxBarWidth + 7f, y + 7f, smallPaint)
+                        y += 14f
+                    }
+                    y += 5f
+                }
             } else {
                 canvasPage.drawText("FINANÇAS DA FAMÍLIA · ${key()} (continuação)", margin, y, sectionPaint)
                 y += 17f
@@ -973,42 +1011,54 @@ class MainActivity : Activity() {
             drawHeader(page!!, continuation)
         }
 
-        fun fitText(text: String, paint: android.graphics.Paint, maxWidth: Float): String {
-            if (paint.measureText(text) <= maxWidth) return text
-            var result = text
-            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
-            return result + "…"
-        }
-
         newPage(false)
-        rows.forEachIndexed { index, row ->
-            if (y + rowHeight > pageHeight - margin) newPage(true)
-            val canvasPage = page!!.canvas
-            val top = y - 10f
-            val background = android.graphics.Paint().apply {
-                color = if (index % 2 == 0) Color.rgb(248, 250, 249) else Color.rgb(235, 241, 237)
+        val allRows = groupedRows.sumOf { it.second.size }
+        groupedRows.forEach { (group, rows) ->
+            if (y + 16f + rowHeight > pageHeight - margin) newPage(true)
+            fun drawGroupHeading() {
+                val headingPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = green
+                    textSize = 8.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                page!!.canvas.drawText(fitText(group.title, headingPaint, 390f), margin + 3f, y + 1f, headingPaint)
+                val totalText = money(group.totalCents)
+                page!!.canvas.drawText(totalText, right - headingPaint.measureText(totalText) - 3f, y + 1f, headingPaint)
+                y += 16f
             }
-            canvasPage.drawRect(margin, top, right, top + rowHeight, background)
-            val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
-            canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
+            drawGroupHeading()
+            rows.forEachIndexed { index, row ->
+                if (y + rowHeight > pageHeight - margin) {
+                    newPage(true)
+                    drawGroupHeading()
+                }
+                val canvasPage = page!!.canvas
+                val top = y - 10f
+                val background = android.graphics.Paint().apply {
+                    color = if (index % 2 == 0) Color.rgb(248, 250, 249) else Color.rgb(235, 241, 237)
+                }
+                canvasPage.drawRect(margin, top, right, top + rowHeight, background)
+                val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
+                canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
 
-            canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
-            canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
-            canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
-            canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
-            val amountText = money(row.amountCents)
-            val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-            canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
-            val statusPaint = android.graphics.Paint(smallPaint).apply {
-                color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
+                canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
+                canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
+                canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
+                canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
+                canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
+                val amountText = money(row.amountCents)
+                val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+                canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
+                val statusPaint = android.graphics.Paint(smallPaint).apply {
+                    color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
+                y += rowHeight
             }
-            canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
-            y += rowHeight
         }
-        if (rows.isEmpty()) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
+        if (allRows == 0) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
         doc.finishPage(page!!)
         val out = ByteArrayOutputStream()
         doc.writeTo(out)
