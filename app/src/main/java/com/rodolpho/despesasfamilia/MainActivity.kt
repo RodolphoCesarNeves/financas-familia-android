@@ -451,7 +451,17 @@ class MainActivity : Activity() {
             val empty = TextView(this).apply { text = if (selectedUserFilter.equals("Todos", true)) "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar." else "Nenhuma despesa encontrada para $selectedUserFilter neste mês."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
             content.addView(empty, cardParams())
         }
-        visibleList.forEach { e ->
+        FinanceMath.groupExpensesByUser(visibleList).forEach { group ->
+            val groupHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = rounded(greenLight, 14)
+            }
+            groupHeader.addView(label(group.title, 14f, green, true), LinearLayout.LayoutParams(0, -2, 1f))
+            groupHeader.addView(label(money(group.totalCents), 13f, green, true))
+            content.addView(groupHeader, cardParams())
+            group.expenses.forEach { e ->
             val cardBackground = when { e.isPaid -> greenLight; e.isArrears -> Color.rgb(255, 247, 237); else -> Color.WHITE }
             val cardStroke = when { e.isPaid -> Color.rgb(134, 239, 172); e.isArrears -> Color.rgb(253, 186, 116); else -> Color.rgb(229, 236, 232) }
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(cardBackground, 19, cardStroke) }
@@ -490,6 +500,7 @@ class MainActivity : Activity() {
             actions.addView(paid, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
             card.addView(actions)
             content.addView(card, cardParams())
+            }
         }
         if (list.isNotEmpty()) {
             val clear = Button(this).apply { text = "Limpar todas as despesas do mês"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Apagar todas as despesas de ${months[month-1]} e seus atrasos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Apagar tudo") { _, _ -> expenses().map { it.id }.distinct().forEach(::deleteExpenseEverywhere); render() }.show() } }
