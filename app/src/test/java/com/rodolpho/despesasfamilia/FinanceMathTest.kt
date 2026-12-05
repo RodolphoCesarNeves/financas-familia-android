@@ -20,8 +20,8 @@ class FinanceMathTest {
     fun userFilterMatchesPayerOrDebtorCaseInsensitively() {
         val rows = listOf(
             expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "rod"),
-            expense("Terceiro", 200, debtor = "Maya").copy(id = "maya"),
-            expense("Exclusiva", 300, payer = "Anny", debtor = "Anny").copy(id = "anny")
+            expense("Terceiro", 200, payer = "Outro", debtor = "Maya").copy(id = "maya"),
+            expense("Exclusiva", 300, payer = "Outro", debtor = "Anny").copy(id = "anny")
         )
         assertEquals(listOf("rod"), FinanceMath.filterExpensesByUser(rows, "rodolpho").map { it.id })
         assertEquals(listOf("anny"), FinanceMath.filterExpensesByUser(rows, "ANNY").map { it.id })
