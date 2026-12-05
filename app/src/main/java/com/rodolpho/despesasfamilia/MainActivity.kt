@@ -251,12 +251,12 @@ class MainActivity : Activity() {
 
         // Keep the complete list for all write actions; this filter only projects screen/PDF data.
         val list = expenses()
-        val visibleList = FinanceMath.filterExpensesByUser(list, selectedUserFilter)
-        val filterOptions = (listOf("Todos", "Anny", "Rodolpho") + additionalUsers())
-            .distinctBy { it.lowercase(Locale.ROOT) }
+        val filterOptions = FinanceMath.userFilterOptions(additionalUsers())
+        // Resolve removed users before calculating the visible projection.
         if (filterOptions.none { it.equals(selectedUserFilter, ignoreCase = true) }) {
             selectedUserFilter = "Todos"
         }
+        val visibleList = FinanceMath.filterExpensesByUser(list, selectedUserFilter)
         val filterCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(9), dp(14), dp(9))
