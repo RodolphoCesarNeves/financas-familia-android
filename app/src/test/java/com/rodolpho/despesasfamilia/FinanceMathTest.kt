@@ -403,6 +403,31 @@ class FinanceMathTest {
         assertEquals("ABERTO", rows[2].status)
     }
 
+    @Test
+    fun categoryTotalsGroupCaseInsensitivelySortByAmountAndLabelMissingCategories() {
+        val rows = listOf(
+            expense("Compartilhada", 2_500).copy(category = "Alimentação"),
+            expense("Filho", 1_000).copy(category = "alimentação"),
+            expense("Exclusiva", 4_000).copy(category = "Educação"),
+            expense("Terceiro", 500).copy(category = " ")
+        )
+
+        assertEquals(
+            listOf("Educação" to 4_000L, "Alimentação" to 3_500L, "Sem categoria" to 500L),
+            FinanceMath.categoryTotals(rows)
+        )
+    }
+
+    @Test
+    fun categoryTotalsReturnEmptyForNoExpensesAndIgnoreNegativeValues() {
+        assertEquals(emptyList<Pair<String, Long>>(), FinanceMath.categoryTotals(emptyList()))
+        val rows = listOf(
+            expense("Compartilhada", -100).copy(category = "A"),
+            expense("Compartilhada", 250).copy(category = "A")
+        )
+        assertEquals(listOf("A" to 250L), FinanceMath.categoryTotals(rows))
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
