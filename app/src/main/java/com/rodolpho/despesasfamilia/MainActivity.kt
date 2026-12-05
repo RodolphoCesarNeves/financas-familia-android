@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Intent
+import android.content.ClipData
 import android.net.Uri
 import android.os.Bundle
 import android.graphics.Color
@@ -1012,14 +1013,28 @@ class MainActivity : Activity() {
     private fun shareReport() {
         val reportFile = File(cacheDir, "relatorio-despesas-${key()}-${reportFilterFileSuffix()}.pdf")
         reportFile.parentFile?.mkdirs()
-        reportFile.writeBytes(reportPdf())
-        val uri = Uri.parse("content://${packageName}.reports/report/${reportFile.name}")
+        val pdfBytes = reportPdf()
+        check(pdfBytes.isNotEmpty()) { "O relatório PDF foi gerado vazio." }
+        reportFile.writeBytes(pdfBytes)
+        check(reportFile.isFile && reportFile.length() > 0L) { "Não foi possível preparar o arquivo PDF para compartilhamento." }
+
+        val uri = Uri.Builder()
+            .scheme("content")
+            .authority("${packageName}.reports")
+            .appendPath("report")
+            .appendPath(reportFile.name)
+            .build()
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "Relatório de despesas ${key()}")
+            clipData = ClipData.newUri(contentResolver, reportFile.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(send, "Compartilhar relatório PDF"))
+        val chooser = Intent.createChooser(send, "Compartilhar relatório PDF").apply {
+            clipData = send.clipData
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(chooser)
     }
 }
