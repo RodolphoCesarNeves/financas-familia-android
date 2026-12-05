@@ -334,6 +334,47 @@ class MainActivity : Activity() {
             }
         }
         content.addView(summary, cardParams())
+        val trendMonths = (5 downTo 0).map { offset ->
+            val (trendMonth, trendYear) = monthFromOrdinal(ordinal(month, year) - offset)
+            val trendKey = "${trendYear}-${trendMonth.toString().padStart(2, '0')}"
+            trendKey to if (prefs.contains(trendKey)) expenses(trendMonth, trendYear).toList() else emptyList()
+        }
+        val trend = FinanceMath.monthlySpendingTrend(trendMonths, selectedUserFilter)
+        val trendCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = rounded(Color.WHITE, 20, Color.rgb(228, 236, 231))
+        }
+        trendCard.addView(label("EVOLUÇÃO DOS ÚLTIMOS 6 MESES", 13f, green, true))
+        trendCard.addView(label("Total lançado por mês · filtro: $selectedUserFilter", 12f, muted))
+        val maxTrend = trend.maxOfOrNull { it.totalCents }?.coerceAtLeast(1L) ?: 1L
+        val monthNames = arrayOf("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
+        trend.forEach { point ->
+            val monthNumber = point.monthKey.substring(5, 7).toInt()
+            val monthLabel = "${monthNames[monthNumber - 1]}/${point.monthKey.substring(2, 4)}"
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            heading.addView(label(monthLabel, 12f, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+            heading.addView(label(money(point.totalCents), 12f, muted, true))
+            row.addView(heading)
+            val track = android.widget.FrameLayout(this).apply {
+                background = rounded(Color.rgb(229, 236, 232), 8)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(9))
+            }
+            val availableWidth = (resources.displayMetrics.widthPixels - dp(72)).coerceAtLeast(dp(1))
+            val barWidth = (availableWidth * point.totalCents.toDouble() / maxTrend).toInt()
+            val fill = View(this).apply {
+                background = rounded(green, 8)
+                layoutParams = android.widget.FrameLayout.LayoutParams(barWidth.coerceAtLeast(if (point.totalCents > 0) dp(3) else 0), -1)
+            }
+            track.addView(fill)
+            row.addView(track)
+            trendCard.addView(row)
+        }
+        content.addView(trendCard, cardParams())
         content.addView(Button(this).apply {
             text = "✓  Fatura paga · marcar todos os registros"
             styleButton(this, greenLight, green)

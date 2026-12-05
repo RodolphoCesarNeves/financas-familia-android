@@ -457,6 +457,42 @@ class FinanceMathTest {
         assertEquals(rows.size, groups.sumOf { it.expenses.size })
     }
 
+
+    @Test
+    fun monthlyTrendPreservesChronologyEmptyMonthsAndAppliesUserFilter() {
+        val months = listOf(
+            "2026-10" to listOf(
+                expense("Compartilhada", 1_000, payer = "Rodolpho").copy(category = "Casa"),
+                expense("Terceiro", 2_000, payer = "Anny", debtor = "Maya").copy(category = "Saúde")
+            ),
+            "2026-11" to emptyList(),
+            "2026-12" to listOf(
+                expense("Exclusiva", 3_500, payer = "Anny", debtor = "Anny").copy(category = "Educação"),
+                expense("Compartilhada", 500, payer = "Rodolpho").copy(category = "Casa")
+            )
+        )
+        val trend = FinanceMath.monthlySpendingTrend(months, "Rodolpho")
+        assertEquals(listOf("2026-10", "2026-11", "2026-12"), trend.map { it.monthKey })
+        assertEquals(listOf(1_000L, 0L, 500L), trend.map { it.totalCents })
+        assertEquals(listOf("Casa" to 1_000L), trend.first().categoryTotals)
+        assertEquals(emptyList<Pair<String, Long>>(), trend[1].categoryTotals)
+        assertEquals(listOf("Casa" to 500L), trend.last().categoryTotals)
+        assertEquals(7_000L, months.sumOf { it.second.sumOf(Expense::amount) })
+    }
+
+    @Test
+    fun monthlyTrendAllUsersIncludesEveryExpenseAndClampsNegativeAmounts() {
+        val months = listOf(
+            "2026-12" to listOf(
+                expense("Compartilhada", 1_200).copy(category = "Alimentação"),
+                expense("Compartilhada", -200).copy(category = "Alimentação")
+            )
+        )
+        val trend = FinanceMath.monthlySpendingTrend(months, "Todos")
+        assertEquals(1_200L, trend.single().totalCents)
+        assertEquals(listOf("Alimentação" to 1_200L), trend.single().categoryTotals)
+    }
+
     private fun expense(
         kind: String,
         amount: Long,

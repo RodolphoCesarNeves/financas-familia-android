@@ -62,6 +62,8 @@ enum class BackupConflictChoice { APP, FILE }
 
 data class BackupMergeResult(val months: Map<String, List<Expense>>, val conflicts: List<ExpenseConflict>)
 
+data class MonthlySpending(val monthKey: String, val totalCents: Long, val categoryTotals: List<Pair<String, Long>>)
+
 data class ExpenseGroup(val title: String, val expenses: List<Expense>) {
     val totalCents: Long get() = expenses.sumOf { it.amount.coerceAtLeast(0) }
 }
@@ -343,6 +345,19 @@ object FinanceMath {
         return grouped.values.map { (title, rows) ->
             ExpenseGroup(title, rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }))
         }.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+
+    /** Builds a chronological monthly series, preserving empty months and applying the same user filter. */
+    fun monthlySpendingTrend(
+        months: List<Pair<String, List<Expense>>>,
+        selectedUserFilter: String?
+    ): List<MonthlySpending> = months.map { (monthKey, rows) ->
+        val filtered = filterExpensesByUser(rows, selectedUserFilter)
+        MonthlySpending(
+            monthKey = monthKey,
+            totalCents = filtered.sumOf { it.amount.coerceAtLeast(0) },
+            categoryTotals = categoryTotals(filtered)
+        )
     }
 
     /** Groups monthly expense amounts by category, merging names case-insensitively. */
