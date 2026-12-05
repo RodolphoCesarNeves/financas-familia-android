@@ -428,6 +428,35 @@ class FinanceMathTest {
         assertEquals(listOf("A" to 250L), FinanceMath.categoryTotals(rows))
     }
 
+    @Test
+    fun userGroupsSeparatePayersAndThirdPartyDebtorsWithoutChangingRows() {
+        val rodolpho = expense("Compartilhada", 2_000, payer = "Rodolpho").copy(id = "r")
+        val anny = expense("Filho", 1_000, payer = "Anny").copy(id = "a")
+        val third = expense("Terceiro", 3_000, debtor = "Maya").copy(id = "m")
+        val selectedProjection = listOf(rodolpho, third)
+
+        val groups = FinanceMath.groupExpensesByUser(selectedProjection)
+
+        assertEquals(listOf("Devedor: Maya", "Pago por: Rodolpho"), groups.map { it.title })
+        assertEquals(listOf(listOf("m"), listOf("r")), groups.map { group -> group.expenses.map { it.id } })
+        assertEquals(listOf(3_000L, 2_000L), groups.map { it.totalCents })
+        assertEquals(2, selectedProjection.size)
+        assertEquals(1_000L, anny.amount)
+    }
+
+    @Test
+    fun userGroupsKeepSeparateUsersAndHandleBlankNames() {
+        val rows = listOf(
+            expense("Compartilhada", 100, payer = "Rodolpho"),
+            expense("Exclusiva", 200, payer = "Anny"),
+            expense("Terceiro", 300, debtor = " ")
+        )
+        val groups = FinanceMath.groupExpensesByUser(rows)
+        assertEquals(listOf("Devedor: Não informado", "Pago por: Anny", "Pago por: Rodolpho"), groups.map { it.title })
+        assertEquals(600L, groups.sumOf { it.totalCents })
+        assertEquals(rows.size, groups.sumOf { it.expenses.size })
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
