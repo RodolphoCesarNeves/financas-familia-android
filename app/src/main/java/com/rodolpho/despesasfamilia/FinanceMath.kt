@@ -79,7 +79,7 @@ object FinanceMath {
 
     /** Accepts only generated monthly PDF names, including the active user-filter suffix. */
     fun isValidReportFileName(name: String): Boolean =
-        Regex("^relatorio-despesas-\\\\d{4}-(0[1-9]|1[0-2])-[a-z0-9]+(?:-[a-z0-9]+)*\\\\.pdf$").matches(name)
+        Regex("^relatorio-despesas-\\d{4}-(0[1-9]|1[0-2])-[a-z0-9]+(?:-[a-z0-9]+)*\\.pdf$").matches(name)
 
     /** Stable filter options; removes blank names and case-insensitive duplicates. */
     fun userFilterOptions(additionalUsers: Iterable<String>): List<String> {
