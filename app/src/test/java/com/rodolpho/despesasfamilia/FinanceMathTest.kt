@@ -6,6 +6,22 @@ import org.junit.Test
 
 class FinanceMathTest {
     @Test
+    fun reportFileNameValidationAcceptsDefaultAndFilteredNames() {
+        assertEquals(true, FinanceMath.isValidReportFileName("relatorio-despesas-2026-12-todos.pdf"))
+        assertEquals(true, FinanceMath.isValidReportFileName("relatorio-despesas-2026-01-anny.pdf"))
+        assertEquals(true, FinanceMath.isValidReportFileName("relatorio-despesas-2027-09-jo-o-silva.pdf"))
+    }
+
+    @Test
+    fun reportFileNameValidationRejectsInvalidMonthsAndUnsafePaths() {
+        assertEquals(false, FinanceMath.isValidReportFileName("relatorio-despesas-2026-00-todos.pdf"))
+        assertEquals(false, FinanceMath.isValidReportFileName("relatorio-despesas-2026-13-todos.pdf"))
+        assertEquals(false, FinanceMath.isValidReportFileName("../relatorio-despesas-2026-12-todos.pdf"))
+        assertEquals(false, FinanceMath.isValidReportFileName("relatorio-despesas-2026-12.pdf"))
+        assertEquals(false, FinanceMath.isValidReportFileName("outro-arquivo.pdf"))
+    }
+
+    @Test
     fun userFilterOptionsIncludeRegisteredUsersAndRemoveBlanksAndDuplicates() {
         assertEquals(
             listOf("Todos", "Anny", "Rodolpho", "Maya", "João"),

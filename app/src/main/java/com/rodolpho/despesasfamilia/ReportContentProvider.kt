@@ -16,7 +16,7 @@ class ReportContentProvider : ContentProvider() {
     private fun report(uri: Uri): File? {
         val ctx = context ?: return null
         val name = uri.lastPathSegment ?: return null
-        if (!name.matches(Regex("relatorio-despesas-\\d{4}-\\d{2}\\.pdf"))) return null
+        if (!FinanceMath.isValidReportFileName(name)) return null
         val root = ctx.cacheDir.canonicalFile
         val file = File(root, name).canonicalFile
         return file.takeIf { it.parentFile == root && it.isFile }
