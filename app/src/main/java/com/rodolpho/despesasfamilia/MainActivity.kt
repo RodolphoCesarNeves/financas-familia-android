@@ -938,6 +938,13 @@ class MainActivity : Activity() {
         val colValue = margin + 418f
         val colStatus = margin + 483f
 
+        fun fitText(text: String, paint: android.graphics.Paint, maxWidth: Float): String {
+            if (paint.measureText(text) <= maxWidth) return text
+            var result = text
+            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
+            return result + "…"
+        }
+
         fun drawHeader(current: PdfDocument.Page, continuation: Boolean) {
             val canvasPage = current.canvas
             if (!continuation) {
@@ -1002,13 +1009,6 @@ class MainActivity : Activity() {
             page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
             y = margin + 9f
             drawHeader(page!!, continuation)
-        }
-
-        fun fitText(text: String, paint: android.graphics.Paint, maxWidth: Float): String {
-            if (paint.measureText(text) <= maxWidth) return text
-            var result = text
-            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
-            return result + "…"
         }
 
         newPage(false)
