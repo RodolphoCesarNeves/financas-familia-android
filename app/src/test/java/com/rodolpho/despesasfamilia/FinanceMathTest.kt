@@ -38,6 +38,16 @@ class FinanceMathTest {
     }
 
     @Test
+    fun userFilterTrimsStoredNamesAndSelectedNameWithoutMutatingSource() {
+        val row = expense("Terceiro", 250, payer = " Outro ", debtor = "  Maya  ").copy(id = "padded")
+        val rows = listOf(row)
+        assertEquals(listOf("padded"), FinanceMath.filterExpensesByUser(rows, " Maya ").map { it.id })
+        assertEquals(listOf("padded"), FinanceMath.filterExpensesByUser(rows, "Outro").map { it.id })
+        assertEquals(" Outro ", rows.single().payer)
+        assertEquals("  Maya  ", rows.single().debtor)
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
