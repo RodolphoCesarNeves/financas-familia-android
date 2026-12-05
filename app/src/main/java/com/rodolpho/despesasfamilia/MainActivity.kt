@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private val categoriesPreference = "expense_categories"
     private var month = Calendar.getInstance().get(Calendar.MONTH) + 1
     private var year = Calendar.getInstance().get(Calendar.YEAR)
+    // Presentation-only filter; never persisted or synchronized.
+    private var selectedUserFilter = "Todos"
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
@@ -240,8 +242,37 @@ class MainActivity : Activity() {
         scroll.addView(content); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
 
+        // Keep the complete list for all write actions; this filter only projects screen/PDF data.
         val list = expenses()
-        val totals = FinanceMath.debtTotals(list)
+        val visibleList = FinanceMath.filterExpensesByUser(list, selectedUserFilter)
+        val filterOptions = (listOf("Todos", "Anny", "Rodolpho") + additionalUsers())
+            .distinctBy { it.lowercase(Locale.ROOT) }
+        val filterCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = rounded(Color.WHITE, 18, Color.rgb(228, 236, 231))
+        }
+        filterCard.addView(label("FILTRAR DESPESAS POR USUÁRIO", 12f, green, true))
+        val userFilterSpinner = Spinner(this).apply {
+            adapter = this@MainActivity.adapter(filterOptions.toTypedArray())
+            val selectedIndex = filterOptions.indexOfFirst { it.equals(selectedUserFilter, ignoreCase = true) }
+            setSelection(if (selectedIndex >= 0) selectedIndex else 0)
+            minimumHeight = dp(48)
+        }
+        userFilterSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = filterOptions.getOrNull(position) ?: "Todos"
+                if (!chosen.equals(selectedUserFilter, ignoreCase = true)) {
+                    selectedUserFilter = chosen
+                    render()
+                }
+            }
+        }
+        filterCard.addView(userFilterSpinner)
+        content.addView(filterCard, cardParams())
+
+        val totals = FinanceMath.debtTotals(visibleList)
         val totalOpen = totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum()
         val summary = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); background = rounded(Color.WHITE, 22, Color.rgb(228, 236, 231)) }
         val summaryHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -390,11 +421,11 @@ class MainActivity : Activity() {
         val entriesHeading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(4), 0, dp(8)) }
         entriesHeading.addView(label("🧾", 19f)); entriesHeading.addView(label("  Despesas do mês", 18f, ink, true))
         content.addView(entriesHeading)
-        if (list.isEmpty()) {
-            val empty = TextView(this).apply { text = "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
+        if (visibleList.isEmpty()) {
+            val empty = TextView(this).apply { text = if (selectedUserFilter.equals("Todos", true)) "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar." else "Nenhuma despesa encontrada para $selectedUserFilter neste mês."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
             content.addView(empty, cardParams())
         }
-        list.forEach { e ->
+        visibleList.forEach { e ->
             val cardBackground = when { e.isPaid -> greenLight; e.isArrears -> Color.rgb(255, 247, 237); else -> Color.WHITE }
             val cardStroke = when { e.isPaid -> Color.rgb(134, 239, 172); e.isArrears -> Color.rgb(253, 186, 116); else -> Color.rgb(229, 236, 232) }
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(11)); background = rounded(cardBackground, 19, cardStroke) }
@@ -829,15 +860,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun reportFilterFileSuffix(): String =
+        if (selectedUserFilter.equals("Todos", true)) "todos"
+        else selectedUserFilter.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
     private fun showReportOptions() {
-        AlertDialog.Builder(this).setTitle("Relatório de ${key()}")
+        AlertDialog.Builder(this).setTitle("Relatório de ${key()} · $selectedUserFilter")
             .setItems(arrayOf("Salvar PDF no celular ou Drive", "Compartilhar PDF")) { _, choice ->
                 if (choice == 0) saveReport() else shareReport()
             }.setNegativeButton("Cancelar", null).show()
     }
 
     private fun reportPdf(): ByteArray {
-        val expenseRows = expenses()
+        // Export the same filtered projection shown on screen.
+        val expenseRows = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)
         val rows = FinanceMath.reportRows(expenseRows)
         val totals = FinanceMath.debtTotals(expenseRows)
         val pageWidth = 595
@@ -870,7 +906,7 @@ class MainActivity : Activity() {
             if (!continuation) {
                 canvasPage.drawText("FINANÇAS DA FAMÍLIA · ${key()}", margin, y, titlePaint)
                 y += 25f
-                canvasPage.drawText("Relatório mensal detalhado de despesas", margin, y, smallPaint)
+                canvasPage.drawText("Relatório mensal detalhado · Usuário: $selectedUserFilter", margin, y, smallPaint)
                 y += 18f
                 val paid = expenseRows.filter { it.isPaid }.sumOf { it.amount }
                 val open = expenseRows.filterNot { it.isPaid }.sumOf { it.amount }
@@ -958,13 +994,13 @@ class MainActivity : Activity() {
         pendingReport = reportPdf()
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "application/pdf"
-            putExtra(Intent.EXTRA_TITLE, "relatorio-despesas-${key()}.pdf")
+            putExtra(Intent.EXTRA_TITLE, "relatorio-despesas-${key()}-${reportFilterFileSuffix()}.pdf")
         }
         startActivityForResult(intent, REQUEST_SAVE_REPORT)
     }
 
     private fun shareReport() {
-        val reportFile = File(cacheDir, "relatorio-despesas-${key()}.pdf")
+        val reportFile = File(cacheDir, "relatorio-despesas-${key()}-${reportFilterFileSuffix()}.pdf")
         reportFile.parentFile?.mkdirs()
         reportFile.writeBytes(reportPdf())
         val uri = Uri.parse("content://${packageName}.reports/report/${reportFile.name}")
