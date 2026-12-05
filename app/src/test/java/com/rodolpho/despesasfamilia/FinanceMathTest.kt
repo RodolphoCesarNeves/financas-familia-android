@@ -493,6 +493,36 @@ class FinanceMathTest {
         assertEquals(listOf("Alimentação" to 1_200L), trend.single().categoryTotals)
     }
 
+    @Test
+    fun paymentSummarySeparatesPaidAndOpenValuesAndCountsIncludingArrears() {
+        val rows = listOf(
+            expense("Compartilhada", 12_500).copy(isPaid = true),
+            expense("Filho", 3_000),
+            expense("Terceiro", 2_500).copy(isArrears = true),
+            expense("Exclusiva", -500)
+        )
+
+        val summary = FinanceMath.paymentSummary(rows)
+
+        assertEquals(12_500L, summary.paidCents)
+        assertEquals(5_500L, summary.openCents)
+        assertEquals(1, summary.paidCount)
+        assertEquals(3, summary.openCount)
+        assertEquals(18_000L, summary.totalCents)
+        assertEquals(4, summary.totalCount)
+        assertEquals(false, rows[1].isPaid)
+        assertEquals(true, rows[2].isArrears)
+    }
+
+    @Test
+    fun paymentSummaryReturnsZeroForEmptyList() {
+        val summary = FinanceMath.paymentSummary(emptyList())
+        assertEquals(0L, summary.paidCents)
+        assertEquals(0L, summary.openCents)
+        assertEquals(0, summary.paidCount)
+        assertEquals(0, summary.openCount)
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
