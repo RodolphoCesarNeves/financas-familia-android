@@ -6,6 +6,14 @@ import org.junit.Test
 
 class FinanceMathTest {
     @Test
+    fun userFilterOptionsIncludeRegisteredUsersAndRemoveBlanksAndDuplicates() {
+        assertEquals(
+            listOf("Todos", "Anny", "Rodolpho", "Maya", "João"),
+            FinanceMath.userFilterOptions(listOf(" Maya ", "maya", "", "  ", "João", "Anny", "RODOLPHO"))
+        )
+    }
+
+    @Test
     fun userFilterTodosKeepsEveryExpenseInOriginalOrder() {
         val rows = listOf(
             expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "one"),
