@@ -6,6 +6,38 @@ import org.junit.Test
 
 class FinanceMathTest {
     @Test
+    fun userFilterTodosKeepsEveryExpenseInOriginalOrder() {
+        val rows = listOf(
+            expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "one"),
+            expense("Terceiro", 200, debtor = "Maya").copy(id = "two"),
+            expense("Exclusiva", 300, payer = "Anny", debtor = "Anny").copy(id = "three")
+        )
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, "Todos"))
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, null))
+    }
+
+    @Test
+    fun userFilterMatchesPayerOrDebtorCaseInsensitively() {
+        val rows = listOf(
+            expense("Compartilhada", 100, payer = "Rodolpho").copy(id = "rod"),
+            expense("Terceiro", 200, debtor = "Maya").copy(id = "maya"),
+            expense("Exclusiva", 300, payer = "Anny", debtor = "Anny").copy(id = "anny")
+        )
+        assertEquals(listOf("rod"), FinanceMath.filterExpensesByUser(rows, "rodolpho").map { it.id })
+        assertEquals(listOf("anny"), FinanceMath.filterExpensesByUser(rows, "ANNY").map { it.id })
+        assertEquals(listOf("maya"), FinanceMath.filterExpensesByUser(rows, "Maya").map { it.id })
+        assertEquals(3, rows.size)
+        assertEquals(listOf("rod", "maya", "anny"), rows.map { it.id })
+    }
+
+    @Test
+    fun userFilterDoesNotMatchUnrelatedOrBlankUser() {
+        val rows = listOf(expense("Compartilhada", 100, payer = "Rodolpho"))
+        assertEquals(emptyList<Expense>(), FinanceMath.filterExpensesByUser(rows, "Maya"))
+        assertEquals(rows, FinanceMath.filterExpensesByUser(rows, " "))
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
