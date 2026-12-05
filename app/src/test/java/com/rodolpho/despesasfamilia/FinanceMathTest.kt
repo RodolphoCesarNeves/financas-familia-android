@@ -463,7 +463,7 @@ class FinanceMathTest {
         val months = listOf(
             "2026-10" to listOf(
                 expense("Compartilhada", 1_000, payer = "Rodolpho").copy(category = "Casa"),
-                expense("Terceiro", 2_000, debtor = "Maya").copy(category = "Saúde")
+                expense("Terceiro", 2_000, payer = "Anny", debtor = "Maya").copy(category = "Saúde")
             ),
             "2026-11" to emptyList(),
             "2026-12" to listOf(
