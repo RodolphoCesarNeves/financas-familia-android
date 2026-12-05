@@ -31,6 +31,7 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT_BACKUP = 203
         private const val REQUEST_CREATE_BACKUP = 204
         private const val REQUEST_SAVE_REPORT = 205
+        private const val STATE_SELECTED_USER_FILTER = "state_selected_user_filter"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -55,8 +56,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedUserFilter = savedInstanceState?.getString(STATE_SELECTED_USER_FILTER) ?: "Todos"
         ensureRolloverThrough(month, year)
         render()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SELECTED_USER_FILTER, selectedUserFilter)
+        super.onSaveInstanceState(outState)
     }
 
     private fun key(m: Int = month, y: Int = year) = "${y}-${m.toString().padStart(2, '0')}"
@@ -247,6 +254,9 @@ class MainActivity : Activity() {
         val visibleList = FinanceMath.filterExpensesByUser(list, selectedUserFilter)
         val filterOptions = (listOf("Todos", "Anny", "Rodolpho") + additionalUsers())
             .distinctBy { it.lowercase(Locale.ROOT) }
+        if (filterOptions.none { it.equals(selectedUserFilter, ignoreCase = true) }) {
+            selectedUserFilter = "Todos"
+        }
         val filterCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(9), dp(14), dp(9))
