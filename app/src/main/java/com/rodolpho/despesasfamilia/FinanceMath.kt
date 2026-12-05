@@ -323,6 +323,18 @@ object FinanceMath {
         }
     }
 
+    /** Groups monthly expense amounts by category, merging names case-insensitively. */
+    fun categoryTotals(expenses: Iterable<Expense>): List<Pair<String, Long>> {
+        val totals = linkedMapOf<String, Pair<String, Long>>()
+        expenses.forEach { expense ->
+            val name = expense.category.trim().ifBlank { "Sem categoria" }
+            val key = name.lowercase(Locale.ROOT)
+            val previous = totals[key]
+            totals[key] = (previous?.first ?: name) to ((previous?.second ?: 0L) + expense.amount.coerceAtLeast(0))
+        }
+        return totals.values.sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first.lowercase(Locale.ROOT) })
+    }
+
     fun debtTotals(expenses: Iterable<Expense>): DebtTotals {
         var anny = 0L
         var rodolpho = 0L
