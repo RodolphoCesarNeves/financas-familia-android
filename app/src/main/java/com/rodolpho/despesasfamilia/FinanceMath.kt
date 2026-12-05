@@ -77,6 +77,14 @@ data class ReportRow(
 object FinanceMath {
     const val CURRENT_BACKUP_SCHEMA = 2
 
+    /** Stable filter options; removes blank names and case-insensitive duplicates. */
+    fun userFilterOptions(additionalUsers: Iterable<String>): List<String> {
+        val seen = mutableSetOf<String>()
+        return (listOf("Todos", "Anny", "Rodolpho") + additionalUsers.map(String::trim))
+            .filter(String::isNotBlank)
+            .filter { seen.add(it.lowercase(Locale.ROOT)) }
+    }
+
     /** Presentation-only projection. Matches the selected payer or debtor. */
     fun filterExpensesByUser(expenses: List<Expense>, user: String?): List<Expense> {
         val selected = user?.trim().orEmpty()
