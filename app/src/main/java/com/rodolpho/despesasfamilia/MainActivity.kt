@@ -911,7 +911,7 @@ class MainActivity : Activity() {
     private fun reportPdf(): ByteArray {
         // Export the same filtered projection shown on screen.
         val expenseRows = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)
-        val rows = FinanceMath.reportRows(expenseRows)
+        val groupedRows = FinanceMath.groupExpensesByUser(expenseRows).map { group -> group to FinanceMath.reportRows(group.expenses) }
         val totals = FinanceMath.debtTotals(expenseRows)
         val pageWidth = 595
         val pageHeight = 842
@@ -959,7 +959,27 @@ class MainActivity : Activity() {
                     y += 11f
                 }
                 canvasPage.drawText("TOTAL DEVIDO / A PAGAR: ${money(totals.annyOwes + totals.rodolphoOwes + totals.thirdPartiesOwe.values.sum())}", margin, y, sectionPaint)
-                y += 17f
+                y += 16f
+                val topCategories = FinanceMath.categoryTotals(expenseRows).take(5)
+                if (topCategories.isNotEmpty()) {
+                    canvasPage.drawText("MAIORES GASTOS POR CATEGORIA", margin, y, sectionPaint)
+                    y += 13f
+                    val maxCategory = topCategories.maxOf { it.second }.coerceAtLeast(1L)
+                    val barX = margin + 145f
+                    val maxBarWidth = 230f
+                    val barBackground = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(229, 236, 232) }
+                    val barFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = green }
+                    topCategories.forEach { (name, amount) ->
+                        canvasPage.drawText(fitText(name, smallPaint, 135f), margin, y + 7f, smallPaint)
+                        val barWidth = maxBarWidth * amount.toFloat() / maxCategory.toFloat()
+                        canvasPage.drawRect(barX, y, barX + maxBarWidth, y + 9f, barBackground)
+                        canvasPage.drawRect(barX, y, barX + barWidth, y + 9f, barFill)
+                        val percent = (amount * 100.0 / expenseRows.sumOf { it.amount.coerceAtLeast(0) }.coerceAtLeast(1L)).toInt()
+                        canvasPage.drawText("${money(amount)} · $percent%", barX + maxBarWidth + 7f, y + 7f, smallPaint)
+                        y += 14f
+                    }
+                    y += 5f
+                }
             } else {
                 canvasPage.drawText("FINANÇAS DA FAMÍLIA · ${key()} (continuação)", margin, y, sectionPaint)
                 y += 17f
@@ -992,34 +1012,53 @@ class MainActivity : Activity() {
         }
 
         newPage(false)
-        rows.forEachIndexed { index, row ->
-            if (y + rowHeight > pageHeight - margin) newPage(true)
-            val canvasPage = page!!.canvas
-            val top = y - 10f
-            val background = android.graphics.Paint().apply {
-                color = if (index % 2 == 0) Color.rgb(248, 250, 249) else Color.rgb(235, 241, 237)
+        val allRows = groupedRows.sumOf { it.second.size }
+        groupedRows.forEach { (group, rows) ->
+            if (y + 16f + rowHeight > pageHeight - margin) newPage(true)
+            fun drawGroupHeading() {
+                val headingPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = green
+                    textSize = 8.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                page!!.canvas.drawText(fitText(group.title, headingPaint, 390f), margin + 3f, y + 1f, headingPaint)
+                val totalText = money(group.totalCents)
+                page!!.canvas.drawText(totalText, right - headingPaint.measureText(totalText) - 3f, y + 1f, headingPaint)
+                y += 16f
             }
-            canvasPage.drawRect(margin, top, right, top + rowHeight, background)
-            val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
-            canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
+            drawGroupHeading()
+            rows.forEachIndexed { index, row ->
+                if (y + rowHeight > pageHeight - margin) {
+                    newPage(true)
+                    drawGroupHeading()
+                }
+                val canvasPage = page!!.canvas
+                val top = y - 10f
+                val background = android.graphics.Paint().apply {
+                    color = if (index % 2 == 0) Color.rgb(248, 250, 249) else Color.rgb(235, 241, 237)
+                }
+                canvasPage.drawRect(margin, top, right, top + rowHeight, background)
+                val linePaint = android.graphics.Paint().apply { color = Color.rgb(220, 228, 223); strokeWidth = 0.5f }
+                canvasPage.drawLine(margin, top + rowHeight, right, top + rowHeight, linePaint)
 
-            canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
-            canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
-            canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
-            canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
-            canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
-            val amountText = money(row.amountCents)
-            val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-            canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
-            val statusPaint = android.graphics.Paint(smallPaint).apply {
-                color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvasPage.drawText(fitText(row.purchaseDate, smallPaint, 54f), colDate + 4f, y + 1f, smallPaint)
+                canvasPage.drawText(fitText(row.description, bodyPaint, 167f), colDescription + 4f, y - 2f, bodyPaint)
+                canvasPage.drawText(fitText(row.detail, smallPaint, 167f), colDescription + 4f, y + 10f, smallPaint)
+                canvasPage.drawText(fitText(row.category, smallPaint, 80f), colCategory + 4f, y - 2f, smallPaint)
+                canvasPage.drawText(fitText(row.installmentLabel, smallPaint, 80f), colCategory + 4f, y + 10f, smallPaint)
+                canvasPage.drawText(fitText(row.payer, smallPaint, 80f), colPayer + 4f, y + 1f, smallPaint)
+                val amountText = money(row.amountCents)
+                val amountPaint = android.graphics.Paint(bodyPaint).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+                canvasPage.drawText(amountText, colValue + 60f - amountPaint.measureText(amountText), y + 1f, amountPaint)
+                val statusPaint = android.graphics.Paint(smallPaint).apply {
+                    color = when (row.status) { "PAGO" -> green; "ATRASO" -> Color.rgb(185, 28, 28); else -> Color.rgb(150, 95, 20) }
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
+                y += rowHeight
             }
-            canvasPage.drawText(fitText(row.status, statusPaint, 47f), colStatus + 2f, y + 1f, statusPaint)
-            y += rowHeight
         }
-        if (rows.isEmpty()) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
+        if (allRows == 0) page!!.canvas.drawText("Nenhuma despesa registrada neste mês.", margin, y + 5f, bodyPaint)
         doc.finishPage(page!!)
         val out = ByteArrayOutputStream()
         doc.writeTo(out)
