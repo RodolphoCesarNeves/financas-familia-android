@@ -740,6 +740,23 @@ class FinanceMathTest {
         assertEquals(false, source[1].isRecurring)
     }
 
+    @Test
+    fun acceptingAllFileChangesOnFreshInstallImportsEveryExpenseWithoutIndividualChoices() {
+        val fileRows = listOf(
+            expense("Compartilhada", 1_000).copy(id = "one", title = "Mercado"),
+            expense("Filho", 2_500).copy(id = "two", title = "Escola")
+        )
+        val appMonths = emptyMap<String, List<Expense>>()
+        val fileMonths = mapOf("2026-12" to fileRows)
+        val initial = FinanceMath.mergeBackupMonths(appMonths, fileMonths)
+        val acceptAllFileChanges = initial.conflicts.associate { it.key to BackupConflictChoice.FILE }
+
+        val result = FinanceMath.mergeBackupMonths(appMonths, fileMonths, acceptAllFileChanges)
+
+        assertEquals(2, initial.conflicts.size)
+        assertEquals(fileRows, result.months.getValue("2026-12"))
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
