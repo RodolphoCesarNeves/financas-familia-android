@@ -25,7 +25,8 @@ data class Expense(
     val isPaid: Boolean = false,
     val isArrears: Boolean = false,
     val purchaseDate: String = LocalDate.now().toString(),
-    val seriesId: String = id
+    val seriesId: String = id,
+    val isRecurring: Boolean = false
 )
 
 data class DebtTotals(
@@ -172,6 +173,47 @@ object FinanceMath {
             installmentAmount = nextAmount, remaining = current.remaining - 1,
             installmentNumber = nextNumber, isPaid = false
         )
+    }
+
+    /** Creates one monthly copy for each active recurring expense, without duplicating existing series. */
+    fun generateRecurringExpenses(sourceMonth: List<Expense>, targetMonth: List<Expense>, targetDate: LocalDate): List<Expense> {
+        val existingSeries = targetMonth.filter { it.isRecurring }.map { it.seriesId }.toSet()
+        val additions = sourceMonth.filter { it.isRecurring && !it.isArrears && it.seriesId !in existingSeries }
+            .map { source ->
+                source.copy(
+                    id = UUID.randomUUID().toString(), amount = source.amount,
+                    installmentAmount = source.amount, remaining = 1, totalAmount = source.amount,
+                    installmentNumber = 1, totalInstallments = 1, isPaid = false, isArrears = false,
+                    purchaseDate = targetDate.withDayOfMonth(1).toString()
+                )
+            }
+        return targetMonth + additions
+    }
+
+    /** Applies recurring edits from the selected month forward, leaving all earlier history untouched. */
+    fun updateRecurringFuture(
+        months: Map<String, List<Expense>>, seriesId: String, fromMonth: String,
+        updated: Expense, enabled: Boolean
+    ): Map<String, List<Expense>> {
+        val result = months.toMutableMap()
+        months.keys.filter { it >= fromMonth }.forEach { monthKey ->
+            val rows = months.getValue(monthKey)
+            val matching = rows.filter { it.seriesId == seriesId && it.isRecurring }
+            if (matching.isEmpty()) return@forEach
+            val rewritten = if (!enabled) {
+                rows.filterNot { it.seriesId == seriesId && it.isRecurring && it.id != updated.id }
+                    .map { if (it.id == updated.id) updated.copy(isRecurring = false) else it }
+            } else rows.map { row ->
+                if (row.seriesId != seriesId || !row.isRecurring) row
+                else row.copy(
+                    title = updated.title, amount = updated.amount, installmentAmount = updated.amount,
+                    totalAmount = updated.amount, kind = updated.kind, payer = updated.payer,
+                    debtor = updated.debtor, category = updated.category, isRecurring = true
+                )
+            }
+            result[monthKey] = rewritten
+        }
+        return result
     }
 
     /** Marks all visible unpaid rows as paid and prepares the next installment for each series. */
