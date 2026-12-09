@@ -72,6 +72,23 @@ class FinanceMathTest {
     }
 
     @Test
+    fun expenseSearchMatchesDescriptionCategoryPeopleDateAndPaymentStatus() {
+        val rows = listOf(
+            expense("Supermercado Central", 12500, payer = "Rodolpho").copy(id = "market", category = "Alimentação", purchaseDate = "2026-12-03"),
+            expense("Consulta pediatra", 8000, payer = "Anny").copy(id = "doctor", category = "Saúde", isPaid = true),
+            expense("Conta de luz", 15000).copy(id = "power", category = "Energia", isArrears = true)
+        )
+        assertEquals(listOf("market"), FinanceMath.searchExpenses(rows, "supermercado").map { it.id })
+        assertEquals(listOf("market"), FinanceMath.searchExpenses(rows, "alimentacao").map { it.id })
+        assertEquals(listOf("doctor"), FinanceMath.searchExpenses(rows, "ANNY pago").map { it.id })
+        assertEquals(listOf("power"), FinanceMath.searchExpenses(rows, "atraso energia").map { it.id })
+        assertEquals(listOf("market"), FinanceMath.searchExpenses(rows, "03/12/2026").map { it.id })
+        assertEquals(rows, FinanceMath.searchExpenses(rows, "  "))
+        assertEquals(emptyList<Expense>(), FinanceMath.searchExpenses(rows, "inexistente"))
+        assertEquals(3, rows.size)
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
