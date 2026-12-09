@@ -462,7 +462,10 @@ object FinanceMath {
     fun expensesCsv(monthKey: String, expenses: List<Expense>): String {
         require(Regex("^\\d{4}-(0[1-9]|1[0-2])$").matches(monthKey)) { "Mês inválido" }
         fun cell(value: String): String {
-            val safe = if (value.firstOrNull()?.let { it in listOf('=', '+', '-', '@', '\t', '\r') } == true) "'$value" else value
+            // Spreadsheet applications may ignore leading whitespace/control characters
+            // before formula markers; inspect the first meaningful character, not index 0.
+            val firstMeaningful = value.firstOrNull { !it.isWhitespace() && !it.isISOControl() }
+            val safe = if (firstMeaningful in listOf('=', '+', '-', '@')) "'$value" else value
             return "\"" + safe.replace("\"", "\"\"") + "\""
         }
         fun money(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')
