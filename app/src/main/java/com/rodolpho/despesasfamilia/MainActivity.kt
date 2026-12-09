@@ -34,6 +34,7 @@ class MainActivity : Activity() {
         private const val REQUEST_SAVE_REPORT = 205
         private const val STATE_SELECTED_USER_FILTER = "state_selected_user_filter"
         private const val STATE_EXPENSE_SEARCH = "state_expense_search"
+        private const val STATE_PAYMENT_STATUS_FILTER = "state_payment_status_filter"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
     // Presentation-only filter; never persisted or synchronized.
     private var selectedUserFilter = "Todos"
     private var expenseSearchQuery = ""
+    private var selectedPaymentStatus = "Todas"
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
@@ -61,6 +63,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         selectedUserFilter = savedInstanceState?.getString(STATE_SELECTED_USER_FILTER) ?: "Todos"
         expenseSearchQuery = savedInstanceState?.getString(STATE_EXPENSE_SEARCH).orEmpty()
+        selectedPaymentStatus = savedInstanceState?.getString(STATE_PAYMENT_STATUS_FILTER) ?: "Todas"
         ensureRolloverThrough(month, year)
         render()
     }
@@ -68,6 +71,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_SELECTED_USER_FILTER, selectedUserFilter)
         outState.putString(STATE_EXPENSE_SEARCH, expenseSearchQuery)
+        outState.putString(STATE_PAYMENT_STATUS_FILTER, selectedPaymentStatus)
         super.onSaveInstanceState(outState)
     }
 
@@ -284,6 +288,21 @@ class MainActivity : Activity() {
             }
         }
         filterCard.addView(userFilterSpinner)
+        filterCard.addView(label("SITUAÇÃO DO PAGAMENTO", 11f, muted, true))
+        val paymentStatusOptions = arrayOf("Todas", "Pagas", "Pendentes", "Em atraso")
+        val paymentStatusSpinner = Spinner(this).apply {
+            adapter = this@MainActivity.adapter(paymentStatusOptions)
+            setSelection(paymentStatusOptions.indexOf(selectedPaymentStatus).coerceAtLeast(0))
+            minimumHeight = dp(46)
+        }
+        paymentStatusSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = paymentStatusOptions.getOrNull(position) ?: "Todas"
+                if (chosen != selectedPaymentStatus) { selectedPaymentStatus = chosen; render() }
+            }
+        }
+        filterCard.addView(paymentStatusSpinner)
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val searchInput = EditText(this).apply {
             hint = "Buscar descrição, categoria, pessoa ou status"
@@ -538,7 +557,8 @@ class MainActivity : Activity() {
             val empty = TextView(this).apply { text = if (selectedUserFilter.equals("Todos", true)) "Ainda não há despesas neste mês.\nAdicione um lançamento acima para começar." else "Nenhuma despesa encontrada para $selectedUserFilter neste mês."; textSize = 14f; setTextColor(muted); gravity = Gravity.CENTER; setPadding(dp(18), dp(22), dp(18), dp(22)); background = rounded(Color.WHITE, 18) }
             content.addView(empty, cardParams())
         }
-        val displayedExpenses = FinanceMath.searchExpenses(visibleList, expenseSearchQuery)
+        val searchedExpenses = FinanceMath.searchExpenses(visibleList, expenseSearchQuery)
+        val displayedExpenses = FinanceMath.filterExpensesByPaymentStatus(searchedExpenses, selectedPaymentStatus)
         if (displayedExpenses.isEmpty() && visibleList.isNotEmpty()) {
             content.addView(label("Nenhuma despesa corresponde à busca: $expenseSearchQuery", 13f, muted), cardParams())
         }
