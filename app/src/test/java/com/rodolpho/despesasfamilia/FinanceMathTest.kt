@@ -565,7 +565,7 @@ class FinanceMathTest {
         assertEquals("annual-plan", january.seriesId)
         assertEquals("annual-plan", february.seriesId)
         assertEquals(1_990L, february.amount)
-        assertNotEquals(january.id, february.id)
+        assertEquals(false, january.id == february.id)
     }
 
     @Test
