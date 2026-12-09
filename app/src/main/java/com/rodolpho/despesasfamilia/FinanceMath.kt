@@ -488,6 +488,16 @@ object FinanceMath {
         }
     }
 
+    /** Presentation-only status filter; it never mutates or removes persisted expenses. */
+    fun filterExpensesByPaymentStatus(expenses: List<Expense>, status: String?): List<Expense> {
+        return when (status?.trim()?.lowercase(Locale.ROOT)) {
+            "pagas" -> expenses.filter { it.isPaid }
+            "pendentes" -> expenses.filter { !it.isPaid && !it.isArrears }
+            "em atraso" -> expenses.filter { !it.isPaid && it.isArrears }
+            else -> expenses.toList()
+        }
+    }
+
     /** Separates paid and outstanding expense values without changing the supplied rows. */
     fun paymentSummary(expenses: Iterable<Expense>): PaymentSummary {
         var paid = 0L
