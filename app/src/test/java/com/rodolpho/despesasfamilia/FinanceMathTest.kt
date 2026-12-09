@@ -757,6 +757,58 @@ class FinanceMathTest {
         assertEquals(fileRows, result.months.getValue("2026-12"))
     }
 
+    @Test
+    fun acceptingAllFileChangesReplacesConflictingRowsAndAppliesFileDeletions() {
+        val localChanged = expense("Compartilhada", 1_000).copy(id = "changed", title = "Título local")
+        val localDeleted = expense("Compartilhada", 2_000).copy(id = "deleted")
+        val fileChanged = localChanged.copy(amount = 1_500, title = "Título do JSON")
+        val appMonths = mapOf("2026-12" to listOf(localChanged, localDeleted))
+        val fileMonths = mapOf("2026-12" to listOf(fileChanged))
+        val initial = FinanceMath.mergeBackupMonths(appMonths, fileMonths)
+        val acceptFile = initial.conflicts.associate { it.key to BackupConflictChoice.FILE }
+
+        val result = FinanceMath.mergeBackupMonths(appMonths, fileMonths, acceptFile)
+
+        assertEquals(2, initial.conflicts.size)
+        assertEquals(listOf(fileChanged), result.months.getValue("2026-12"))
+    }
+
+    @Test
+    fun reviewingIndividuallyCanKeepLocalVersionAndLocalOnlyRows() {
+        val localChanged = expense("Compartilhada", 1_000).copy(id = "same", title = "Local")
+        val localOnly = expense("Filho", 2_000).copy(id = "local-only")
+        val fileChanged = localChanged.copy(amount = 1_500, title = "JSON")
+        val fileOnly = expense("Terceiro", 3_000, debtor = "Maya").copy(id = "file-only")
+        val appMonths = mapOf("2026-12" to listOf(localChanged, localOnly))
+        val fileMonths = mapOf("2026-12" to listOf(fileChanged, fileOnly))
+        val initial = FinanceMath.mergeBackupMonths(appMonths, fileMonths)
+        val keepLocal = initial.conflicts.associate { it.key to BackupConflictChoice.APP }
+
+        val result = FinanceMath.mergeBackupMonths(appMonths, fileMonths, keepLocal)
+
+        assertEquals(localChanged, result.months.getValue("2026-12").first { it.id == "same" })
+        assertEquals(localOnly, result.months.getValue("2026-12").first { it.id == "local-only" })
+        assertEquals(null, result.months.getValue("2026-12").firstOrNull { it.id == "file-only" })
+    }
+
+    @Test
+    fun importingSameBackupAgainIsIdempotentAndDoesNotDuplicateExpenses() {
+        val fileRows = listOf(
+            expense("Compartilhada", 1_000).copy(id = "one"),
+            expense("Filho", 2_000).copy(id = "two")
+        )
+        val fileMonths = mapOf("2026-12" to fileRows)
+        val firstMerge = FinanceMath.mergeBackupMonths(emptyMap(), fileMonths)
+        val firstChoices = firstMerge.conflicts.associate { it.key to BackupConflictChoice.FILE }
+        val imported = FinanceMath.mergeBackupMonths(emptyMap(), fileMonths, firstChoices).months
+        val secondMerge = FinanceMath.mergeBackupMonths(imported, fileMonths)
+
+        assertEquals(fileRows, imported.getValue("2026-12"))
+        assertEquals(emptyList<ExpenseConflict>(), secondMerge.conflicts)
+        assertEquals(2, secondMerge.months.getValue("2026-12").size)
+        assertEquals(listOf("one", "two"), secondMerge.months.getValue("2026-12").map { it.id })
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
