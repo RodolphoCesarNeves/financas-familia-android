@@ -106,6 +106,21 @@ class FinanceMathTest {
     }
 
     @Test
+    fun expenseSortingSupportsAmountDescriptionAndDateWithoutMutatingSource() {
+        val older = expense("Compartilhada", 900).copy(id = "older", title = "Zebra", purchaseDate = "2026-10-01")
+        val expensive = expense("Compartilhada", 3_500).copy(id = "expensive", title = "Mercado", purchaseDate = "2026-11-01")
+        val newer = expense("Compartilhada", 1_200).copy(id = "newer", title = "Açougue", purchaseDate = "2026-12-01")
+        val rows = listOf(older, expensive, newer)
+
+        assertEquals(listOf("expensive", "newer", "older"), FinanceMath.sortExpenses(rows, "Maior valor").map { it.id })
+        assertEquals(listOf("older", "newer", "expensive"), FinanceMath.sortExpenses(rows, "Menor valor").map { it.id })
+        assertEquals(listOf("newer", "expensive", "older"), FinanceMath.sortExpenses(rows, "Descrição A–Z").map { it.id })
+        assertEquals(listOf("newer", "expensive", "older"), FinanceMath.sortExpenses(rows, "Mais recentes").map { it.id })
+        assertEquals(rows, FinanceMath.sortExpenses(rows, "Ordem padrão"))
+        assertEquals(listOf("older", "expensive", "newer"), rows.map { it.id })
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
