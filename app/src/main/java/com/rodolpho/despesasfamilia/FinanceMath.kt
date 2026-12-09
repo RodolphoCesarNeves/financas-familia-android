@@ -458,6 +458,21 @@ object FinanceMath {
         )
     }
 
+    /** Exports the supplied (already filtered) month as spreadsheet-friendly UTF-8 CSV. */
+    fun expensesCsv(monthKey: String, expenses: List<Expense>): String {
+        require(Regex("^\\d{4}-(0[1-9]|1[0-2])$").matches(monthKey)) { "Mês inválido" }
+        fun cell(value: String): String {
+            val safe = if (value.firstOrNull() in listOf('=', '+', '-', '@', '\t', '\r')) "'$value" else value
+            return "\"" + safe.replace("\"", "\"\"") + "\""
+        }
+        fun money(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')
+        val rows = mutableListOf(listOf("Mês", "Data da compra", "Descrição", "Tipo", "Categoria", "Pagador", "Devedor", "Valor (R$)", "Parcela", "Situação", "Atraso", "Recorrente").joinToString(";") { cell(it) })
+        expenses.forEach { expense ->
+            val installment = if (expense.totalInstallments > 1) "${expense.installmentNumber}/${expense.totalInstallments}" else "À vista"
+            rows += listOf(monthKey, expense.purchaseDate, expense.title, expense.kind, expense.category, expense.payer, expense.debtor, money(expense.amount), installment, if (expense.isPaid) "Paga" else "Em aberto", if (expense.isArrears) "Sim" else "Não", if (expense.isRecurring) "Sim" else "Não").joinToString(";") { cell(it) }
+        }
+        return "\uFEFF" + rows.joinToString("\r\n", postfix = "\r\n")
+    }
     /** Groups monthly expense amounts by category, merging names case-insensitively. */
     fun categoryTotals(expenses: Iterable<Expense>): List<Pair<String, Long>> {
         val totals = linkedMapOf<String, Pair<String, Long>>()
