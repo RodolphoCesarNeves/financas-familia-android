@@ -462,7 +462,7 @@ object FinanceMath {
     fun expensesCsv(monthKey: String, expenses: List<Expense>): String {
         require(Regex("^\\d{4}-(0[1-9]|1[0-2])$").matches(monthKey)) { "Mês inválido" }
         fun cell(value: String): String {
-            val safe = if (value.firstOrNull() in listOf('=', '+', '-', '@', '\t', '\r')) "'$value" else value
+            val safe = if (value.firstOrNull()?.let { it in listOf('=', '+', '-', '@', '\t', '\r') } == true) "'$value" else value
             return "\"" + safe.replace("\"", "\"\"") + "\""
         }
         fun money(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')
