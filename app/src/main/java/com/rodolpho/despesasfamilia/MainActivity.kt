@@ -1052,7 +1052,23 @@ class MainActivity : Activity() {
                     .setNegativeButton(if (conflict.fileExists) "Usar arquivo" else "Manter exclusão do arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
                     .setNeutralButton("Cancelar sincronização", null).show()
             }
-            resolveAt(0)
+            if (initial.conflicts.isEmpty()) {
+                resolveAt(0)
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Foram encontradas ${initial.conflicts.size} diferenças")
+                    .setMessage(
+                        "Você pode aplicar todas as alterações do arquivo JSON de uma vez ou revisar cada diferença.\n\n" +
+                            "Ao aceitar todas, o arquivo será tratado como a versão principal: alterações locais conflitantes serão substituídas e registros removidos do arquivo também serão removidos do app."
+                    )
+                    .setPositiveButton("Aceitar TODAS do arquivo") { _, _ ->
+                        initial.conflicts.forEach { choices[it.key] = BackupConflictChoice.FILE }
+                        resolveAt(initial.conflicts.size)
+                    }
+                    .setNegativeButton("Revisar uma a uma") { _, _ -> resolveAt(0) }
+                    .setNeutralButton("Cancelar sincronização", null)
+                    .show()
+            }
         } catch (e: SecurityException) {
             toast("Sem permissão para ler o JSON. Selecione novamente o arquivo e conceda acesso.")
         } catch (e: org.json.JSONException) {
