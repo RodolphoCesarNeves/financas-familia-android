@@ -920,8 +920,10 @@ class MainActivity : Activity() {
                     return
                 }
                 val conflict = initial.conflicts[index]
-                val appVersion = if (conflict.appExists) "No app: ${money(conflict.appExpense.amount)} · ${conflict.appExpense.title}" else "No app: registro removido"
-                val fileVersion = if (conflict.fileExists) "No arquivo: ${money(conflict.fileExpense.amount)} · ${conflict.fileExpense.title}" else "No arquivo: registro removido"
+                fun describe(row: Expense): String =
+                    "${row.title} · ${money(row.amount)} · categoria: ${row.category.ifBlank { "Sem categoria" }} · ${if (row.isPaid) "Pago" else "Pendente"} · ${if (row.isRecurring) "Recorrente" else "Não recorrente"}"
+                val appVersion = if (conflict.appExists) "No app: ${describe(conflict.appExpense)}" else "No app: registro removido"
+                val fileVersion = if (conflict.fileExists) "No arquivo: ${describe(conflict.fileExpense)}" else "No arquivo: registro removido"
                 val changeType = when {
                     !conflict.appExists -> "Registro existe somente no arquivo"
                     !conflict.fileExists -> "Registro existe somente no app"
@@ -929,8 +931,8 @@ class MainActivity : Activity() {
                 }
                 AlertDialog.Builder(this).setTitle("Diferença encontrada na sincronização")
                     .setMessage("${conflict.appExpense.title}\n$changeType\n\n$appVersion\n$fileVersion\n\nQual versão deseja manter?")
-                    .setPositiveButton(if (conflict.appExists) "Manter app" else "Remover do app") { _, _ -> choices[conflict.key] = BackupConflictChoice.APP; resolveAt(index + 1) }
-                    .setNegativeButton(if (conflict.fileExists) "Usar arquivo" else "Remover do arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
+                    .setPositiveButton(if (conflict.appExists) "Manter app" else "Manter exclusão do app") { _, _ -> choices[conflict.key] = BackupConflictChoice.APP; resolveAt(index + 1) }
+                    .setNegativeButton(if (conflict.fileExists) "Usar arquivo" else "Manter exclusão do arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
                     .setNeutralButton("Cancelar sincronização", null).show()
             }
             resolveAt(0)
