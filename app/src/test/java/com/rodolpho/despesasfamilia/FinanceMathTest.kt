@@ -89,6 +89,23 @@ class FinanceMathTest {
     }
 
     @Test
+    fun paymentStatusFilterSeparatesPaidPendingAndOverdueWithoutMutatingRows() {
+        val paid = expense("Pago", 100, payer = "Anny").copy(id = "paid", isPaid = true)
+        val pending = expense("Pendente", 200).copy(id = "pending")
+        val overdue = expense("Atrasado", 300).copy(id = "late", isArrears = true)
+        val rows = listOf(paid, pending, overdue)
+        assertEquals(listOf("paid"), FinanceMath.filterExpensesByPaymentStatus(rows, "Pagas").map { it.id })
+        assertEquals(listOf("pending"), FinanceMath.filterExpensesByPaymentStatus(rows, "Pendentes").map { it.id })
+        assertEquals(listOf("late"), FinanceMath.filterExpensesByPaymentStatus(rows, "Em atraso").map { it.id })
+        assertEquals(rows, FinanceMath.filterExpensesByPaymentStatus(rows, "Todas"))
+        assertEquals(rows, FinanceMath.filterExpensesByPaymentStatus(rows, "desconhecido"))
+        assertEquals(true, paid.isPaid)
+        assertEquals(false, pending.isPaid)
+        assertEquals(true, overdue.isArrears)
+        assertEquals(3, rows.size)
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
