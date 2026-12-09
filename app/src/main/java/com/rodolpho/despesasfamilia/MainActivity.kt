@@ -32,6 +32,7 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT_BACKUP = 203
         private const val REQUEST_CREATE_BACKUP = 204
         private const val REQUEST_SAVE_REPORT = 205
+        private const val REQUEST_SAVE_CSV = 206
         private const val STATE_SELECTED_USER_FILTER = "state_selected_user_filter"
         private const val STATE_EXPENSE_SEARCH = "state_expense_search"
         private const val STATE_PAYMENT_STATUS_FILTER = "state_payment_status_filter"
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
     private var onlyRecurringExpenses = false
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
+    private var pendingCsv: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1121,6 +1123,13 @@ class MainActivity : Activity() {
                     pendingReport = null
                     toast("Relatório PDF salvo.")
                 }
+                REQUEST_SAVE_CSV -> {
+                    val csv = pendingCsv ?: error("Exportação CSV não encontrada")
+                    contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(csv) }
+                        ?: error("Não foi possível gravar o CSV")
+                    pendingCsv = null
+                    toast("Planilha CSV exportada.")
+                }
             }
         } catch (e: Exception) {
             toast("Não foi possível concluir a operação: ${e.message ?: "verifique as permissões do arquivo"}.")
@@ -1162,12 +1171,26 @@ class MainActivity : Activity() {
         else selectedUserFilter.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
     private fun showReportOptions() {
-        AlertDialog.Builder(this).setTitle("Relatório de ${key()} · $selectedUserFilter")
-            .setItems(arrayOf("Salvar PDF no celular ou Drive", "Compartilhar PDF")) { _, choice ->
-                if (choice == 0) saveReport() else shareReport()
+        AlertDialog.Builder(this).setTitle("Relatórios de ${key()} · $selectedUserFilter")
+            .setItems(arrayOf("Salvar PDF no celular ou Drive", "Compartilhar PDF", "Exportar planilha CSV (Excel)")) { _, choice ->
+                when (choice) {
+                    0 -> saveReport()
+                    1 -> shareReport()
+                    2 -> saveCsvReport()
+                }
             }.setNegativeButton("Cancelar", null).show()
     }
 
+    private fun saveCsvReport() {
+        val filtered = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)
+        pendingCsv = FinanceMath.expensesCsv(key(), filtered)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/csv"
+            putExtra(Intent.EXTRA_TITLE, "despesas-${key()}-${reportFilterFileSuffix()}.csv")
+        }
+        startActivityForResult(intent, REQUEST_SAVE_CSV)
+    }
     private fun reportPdf(): ByteArray {
         // Export the same filtered projection shown on screen.
         val expenseRows = FinanceMath.filterExpensesByUser(expenses(), selectedUserFilter)

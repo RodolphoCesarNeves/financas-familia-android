@@ -809,6 +809,21 @@ class FinanceMathTest {
         assertEquals(listOf("one", "two"), secondMerge.months.getValue("2026-12").map { it.id })
     }
 
+    @Test
+    fun csvExportIncludesMonthAmountInstallmentAndSpreadsheetSafeText() {
+        val row = expense("Compartilhada", 12345).copy(title = "=SUM(A1:A2)", category = "Alimentação", installmentNumber = 2, totalInstallments = 3, isPaid = true, isRecurring = true)
+        val csv = FinanceMath.expensesCsv("2026-12", listOf(row))
+        assertEquals(true, csv.startsWith("\uFEFF\"Mês\";"))
+        assertEquals(true, csv.contains("\"'=SUM(A1:A2)\""))
+        assertEquals(true, csv.contains("\"123,45\""))
+        assertEquals(true, csv.contains("\"2/3\";\"Paga\";\"Não\";\"Sim\""))
+        assertEquals(true, csv.endsWith("\r\n"))
+    }
+
+    @Test
+    fun csvExportRejectsInvalidMonthKey() {
+        assertEquals(false, runCatching { FinanceMath.expensesCsv("2026-13", emptyList()) }.isSuccess)
+    }
     private fun expense(
         kind: String,
         amount: Long,
