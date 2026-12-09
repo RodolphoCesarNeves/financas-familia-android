@@ -84,11 +84,10 @@ class MainActivity : Activity() {
             val (sourceMonth, sourceYear) = monthFromOrdinal(sourceOrdinal)
             val (nextMonth, nextYear) = monthFromOrdinal(sourceOrdinal + 1)
             val source = expenses(sourceMonth, sourceYear)
-            if (source.any { !it.isPaid }) {
-                val next = expenses(nextMonth, nextYear)
-                val rolled = FinanceMath.carryForwardUnpaid(source, next)
-                if (rolled != next) save(rolled, nextMonth, nextYear)
-            }
+            val next = expenses(nextMonth, nextYear)
+            val rolled = if (source.any { !it.isPaid }) FinanceMath.carryForwardUnpaid(source, next) else next
+            val recurring = FinanceMath.generateRecurringExpenses(source, rolled, LocalDate.of(nextYear, nextMonth, 1))
+            if (recurring != next) save(recurring, nextMonth, nextYear)
             sourceOrdinal++
         }
     }
@@ -111,7 +110,7 @@ class MainActivity : Activity() {
                     installmentNumber = o.optInt("installmentNumber", 1), totalInstallments = o.optInt("totalInstallments", remaining),
                     isPaid = o.optBoolean("isPaid", false), isArrears = o.optBoolean("isArrears", false),
                     purchaseDate = o.optString("purchaseDate", "${y}-${m.toString().padStart(2, '0')}-01"),
-                    seriesId = o.optString("seriesId", o.getString("id"))
+                    seriesId = o.optString("seriesId", o.getString("id")), isRecurring = o.optBoolean("isRecurring", false)
                 )
             } catch (_: Exception) { null }
         }.toMutableList()
@@ -132,7 +131,7 @@ class MainActivity : Activity() {
         .put("installmentAmount", e.installmentAmount).put("remaining", e.remaining)
         .put("totalAmount", e.totalAmount).put("installmentNumber", e.installmentNumber)
         .put("totalInstallments", e.totalInstallments).put("isPaid", e.isPaid)
-        .put("isArrears", e.isArrears).put("purchaseDate", e.purchaseDate)
+        .put("isArrears", e.isArrears).put("purchaseDate", e.purchaseDate).put("isRecurring", e.isRecurring)
 
     private fun additionalUsers(): MutableList<String> {
         val values = runCatching { JSONArray(prefs.getString(extraUsersPreference, "[]")) }.getOrElse { JSONArray() }
@@ -450,13 +449,15 @@ class MainActivity : Activity() {
             setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, categories()))
         }
         val parts = EditText(this).apply { hint = "Número de parcelas (1 = à vista)"; inputType = 2; setText("1"); isSingleLine = true; styleField(this) }
+        val recurring = CheckBox(this).apply { text = "Despesa recorrente (repetir mensalmente)"; setTextColor(ink); textSize = 14f }
+        recurring.setOnCheckedChangeListener { _, checked -> parts.isEnabled = !checked; if (checked) parts.setText("1") }
         var purchaseDate = LocalDate.now()
         val dateButton = Button(this).apply {
             text = "📅  Data da compra: ${FinanceMath.formatPurchaseDate(purchaseDate.toString())}"
             styleButton(this, Color.rgb(239, 246, 255), Color.rgb(30, 64, 175))
             setOnClickListener { showDatePicker(purchaseDate) { chosen -> purchaseDate = chosen; text = "📅  Data da compra: ${FinanceMath.formatPurchaseDate(chosen.toString())}" } }
         }
-        listOf(titleInput, amountInput, dateButton, kind, payer, debtorRow, category, parts).forEach { field ->
+        listOf(titleInput, amountInput, dateButton, kind, payer, debtorRow, category, parts, recurring).forEach { field ->
             formCard.addView(field, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
         }
         content.addView(formCard, cardParams())
@@ -497,9 +498,10 @@ class MainActivity : Activity() {
             val categoryName = category.text.toString().trim()
             rememberCategory(categoryName)
             val current = expenses()
-            val amountPer = FinanceMath.installmentAmount(amount, count, 1)
+            val effectiveCount = if (recurring.isChecked) 1 else count
+            val amountPer = FinanceMath.installmentAmount(amount, effectiveCount, 1)
             val uniqueTitle = FinanceMath.duplicateSafeTitle(title, current.map { it.title })
-            current.add(Expense(title = uniqueTitle, amount = amountPer, kind = type, payer = if (payer.selectedItemPosition == 0) "Rodolpho" else "Anny", debtor = if (pos == 2) if (who.equals("anny", true)) "Anny" else "Rodolpho" else if (pos == 3) who else "", category = categoryName, installmentAmount = amountPer, remaining = count, totalAmount = amount, installmentNumber = 1, totalInstallments = count, purchaseDate = purchaseDate.toString()))
+            current.add(Expense(title = uniqueTitle, amount = amountPer, kind = type, payer = if (payer.selectedItemPosition == 0) "Rodolpho" else "Anny", debtor = if (pos == 2) if (who.equals("anny", true)) "Anny" else "Rodolpho" else if (pos == 3) who else "", category = categoryName, installmentAmount = amountPer, remaining = effectiveCount, totalAmount = amount, installmentNumber = 1, totalInstallments = effectiveCount, purchaseDate = purchaseDate.toString(), isRecurring = recurring.isChecked))
             save(current); render()
         }
         content.addView(add, cardParams())
@@ -615,7 +617,9 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0) }
         val title = EditText(this).apply { setText(expense.title); hint = "Descrição"; isSingleLine = true; styleField(this) }
         val amount = EditText(this).apply { setText("%.2f".format(Locale("pt", "BR"), expense.totalAmount / 100.0)); hint = "Valor total em R$"; inputType = 8194; isSingleLine = true; styleField(this) }
-        val parts = EditText(this).apply { setText(expense.totalInstallments.toString()); hint = "Número total de parcelas"; inputType = 2; isSingleLine = true; styleField(this) }
+        val parts = EditText(this).apply { setText(expense.totalInstallments.toString()); hint = "Número total de parcelas"; inputType = 2; isSingleLine = true; styleField(this); isEnabled = !expense.isRecurring }
+        val recurring = CheckBox(this).apply { text = "Despesa recorrente (repetir mensalmente)"; setTextColor(ink); textSize = 14f; isChecked = expense.isRecurring }
+        recurring.setOnCheckedChangeListener { _, checked -> parts.isEnabled = !checked; if (checked) parts.setText("1") }
         val date = runCatching { LocalDate.parse(expense.purchaseDate) }.getOrDefault(LocalDate.now())
         var newDate = date
         val dateButton = Button(this).apply {
@@ -623,7 +627,7 @@ class MainActivity : Activity() {
             styleButton(this, Color.rgb(239, 246, 255), Color.rgb(30, 64, 175))
             setOnClickListener { showDatePicker(newDate) { chosen -> newDate = chosen; text = "📅 ${FinanceMath.formatPurchaseDate(chosen.toString())}" } }
         }
-        listOf(title, amount, parts, dateButton).forEach { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
+        listOf(title, amount, parts, recurring, dateButton).forEach { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
         AlertDialog.Builder(this).setTitle("Editar despesa").setView(box)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar") { _, _ ->
@@ -634,8 +638,27 @@ class MainActivity : Activity() {
                     toast("Informe descrição, valor e parcelas válidos. O total de parcelas não pode ser menor que a parcela atual.")
                     return@setPositiveButton
                 }
-                editExpenseSeries(expense, newTitle, total, count, newDate.toString())
+                if (expense.isRecurring || recurring.isChecked) editRecurringExpense(expense, newTitle, total, recurring.isChecked)
+                else editExpenseSeries(expense, newTitle, total, count, newDate.toString())
             }.show()
+    }
+
+    private fun editRecurringExpense(expense: Expense, title: String, amountCents: Long, enabled: Boolean) {
+        val currentKey = key()
+        val updated = expense.copy(title = title, amount = amountCents, installmentAmount = amountCents,
+            totalAmount = amountCents, remaining = 1, installmentNumber = 1, totalInstallments = 1, isRecurring = enabled)
+        val monthMap = prefs.all.keys.filter { monthKeyPattern.matches(it) }.associateWith { savedKey ->
+            expenses(savedKey.substring(5, 7).toInt(), savedKey.substring(0, 4).toInt())
+        }
+        val rewritten = FinanceMath.updateRecurringFuture(monthMap, expense.seriesId, currentKey, updated, enabled)
+        rewritten.forEach { (monthKey, rows) ->
+            val savedYear = monthKey.substring(0, 4).toInt()
+            val savedMonth = monthKey.substring(5, 7).toInt()
+            if (monthMap[monthKey] != rows) save(rows, savedMonth, savedYear)
+        }
+        if (currentKey !in rewritten) save(expenses().map { if (it.id == expense.id) updated else it })
+        render()
+        toast(if (enabled) "Despesa recorrente atualizada a partir deste mês." else "Recorrência desativada. Os meses anteriores foram preservados.")
     }
 
     private fun editExpenseSeries(expense: Expense, title: String, totalCents: Long, count: Int, purchaseDate: String) {

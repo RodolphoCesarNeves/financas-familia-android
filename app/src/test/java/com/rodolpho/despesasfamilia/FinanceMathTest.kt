@@ -523,6 +523,73 @@ class FinanceMathTest {
         assertEquals(0, summary.openCount)
     }
 
+    @Test
+    fun recurringExpenseGeneratesOneFreshMonthlyRowAndIsIdempotent() {
+        val source = expense("Compartilhada", 1_299).copy(id = "subscription", seriesId = "subscription", title = "Streaming", isPaid = true, isRecurring = true)
+        val existing = source.copy(id = "already-next", isPaid = false, purchaseDate = "2027-01-01")
+        val generated = FinanceMath.generateRecurringExpenses(listOf(source), emptyList(), java.time.LocalDate.parse("2027-01-18"))
+        assertEquals(1, generated.size)
+        assertEquals(1_299L, generated.single().amount)
+        assertEquals(false, generated.single().isPaid)
+        assertEquals("2027-01-01", generated.single().purchaseDate)
+        assertEquals("subscription", generated.single().seriesId)
+        assertEquals(1, FinanceMath.generateRecurringExpenses(listOf(source), listOf(existing), java.time.LocalDate.parse("2027-01-18")).size)
+    }
+
+    @Test
+    fun recurringGenerationDoesNotRepeatArrearsOrDisabledExpenses() {
+        val disabled = expense("Compartilhada", 1_000).copy(isRecurring = false)
+        val arrears = expense("Compartilhada", 2_000).copy(isRecurring = true, isArrears = true)
+        assertEquals(emptyList<Expense>(), FinanceMath.generateRecurringExpenses(listOf(disabled, arrears), emptyList(), java.time.LocalDate.parse("2027-02-01")))
+    }
+
+    @Test
+    fun recurringEditsApplyFromSelectedMonthForwardAndPreserveEarlierHistory() {
+        val old = expense("Compartilhada", 1_000).copy(id = "dec", seriesId = "sub", title = "Streaming", isRecurring = true)
+        val current = old.copy(id = "jan", purchaseDate = "2027-01-01")
+        val future = old.copy(id = "feb", purchaseDate = "2027-02-01")
+        val changed = current.copy(title = "Streaming Premium", amount = 1_500, category = "Assinaturas")
+        val months = mapOf("2026-12" to listOf(old), "2027-01" to listOf(current), "2027-02" to listOf(future))
+        val edited = FinanceMath.updateRecurringFuture(months, "sub", "2027-01", changed, true)
+        assertEquals(1_000L, edited.getValue("2026-12").single().amount)
+        assertEquals(1_500L, edited.getValue("2027-01").single().amount)
+        assertEquals("Streaming Premium", edited.getValue("2027-02").single().title)
+        assertEquals("Assinaturas", edited.getValue("2027-02").single().category)
+    }
+
+    @Test
+    fun recurringGenerationCarriesForwardMonthAfterMonthWithoutDuplicatingSeries() {
+        val december = expense("Compartilhada", 1_990).copy(id = "dec", seriesId = "annual-plan", isRecurring = true)
+        val january = FinanceMath.generateRecurringExpenses(listOf(december), emptyList(), java.time.LocalDate.parse("2027-01-01")).single()
+        val february = FinanceMath.generateRecurringExpenses(listOf(january), emptyList(), java.time.LocalDate.parse("2027-02-01")).single()
+        assertEquals("annual-plan", january.seriesId)
+        assertEquals("annual-plan", february.seriesId)
+        assertEquals(1_990L, february.amount)
+        assertEquals(false, january.id == february.id)
+    }
+
+    @Test
+    fun enablingRecurrenceWhileEditingAnExistingOneTimeExpenseUpdatesSelectedMonth() {
+        val oneTime = expense("Compartilhada", 2_000).copy(id = "once", seriesId = "once", title = "Plano")
+        val updated = oneTime.copy(amount = 2_500, title = "Plano mensal", isRecurring = true)
+        val result = FinanceMath.updateRecurringFuture(mapOf("2027-01" to listOf(oneTime)), "once", "2027-01", updated, true)
+        assertEquals(true, result.getValue("2027-01").single().isRecurring)
+        assertEquals(2_500L, result.getValue("2027-01").single().amount)
+        assertEquals("Plano mensal", result.getValue("2027-01").single().title)
+    }
+
+    @Test
+    fun disablingRecurringStopsFutureRowsButKeepsSelectedMonthAndPast() {
+        val past = expense("Compartilhada", 1_000).copy(id = "dec", seriesId = "sub", isRecurring = true)
+        val current = past.copy(id = "jan")
+        val future = past.copy(id = "feb")
+        val months = mapOf("2026-12" to listOf(past), "2027-01" to listOf(current), "2027-02" to listOf(future))
+        val stopped = FinanceMath.updateRecurringFuture(months, "sub", "2027-01", current.copy(isRecurring = false), false)
+        assertEquals(1, stopped.getValue("2026-12").size)
+        assertEquals(false, stopped.getValue("2027-01").single().isRecurring)
+        assertEquals(emptyList<Expense>(), stopped.getValue("2027-02"))
+    }
+
     private fun expense(
         kind: String,
         amount: Long,
