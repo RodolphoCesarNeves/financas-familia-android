@@ -470,6 +470,24 @@ object FinanceMath {
         return totals.values.sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first.lowercase(Locale.ROOT) })
     }
 
+    /** Filters the visible list by text without changing stored expenses or financial totals. */
+    fun searchExpenses(expenses: List<Expense>, query: String?): List<Expense> {
+        val raw = query?.trim().orEmpty()
+        if (raw.isBlank()) return expenses.toList()
+        fun normalize(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+        val terms = normalize(raw).split(Regex("\\s+")).filter(String::isNotBlank)
+        return expenses.filter { expense ->
+            val haystack = normalize(listOf(
+                expense.title, expense.category, expense.kind, expense.payer, expense.debtor,
+                expense.purchaseDate, formatPurchaseDate(expense.purchaseDate),
+                if (expense.isPaid) "pago quitado" else "aberto pendente",
+                if (expense.isArrears) "atraso vencido" else ""
+            ).joinToString(" "))
+            terms.all(haystack::contains)
+        }
+    }
+
     /** Separates paid and outstanding expense values without changing the supplied rows. */
     fun paymentSummary(expenses: Iterable<Expense>): PaymentSummary {
         var paid = 0L
