@@ -550,7 +550,7 @@ class MainActivity : Activity() {
             card.addView(label("📅 Compra em ${FinanceMath.formatPurchaseDate(e.purchaseDate)}", 12f, muted))
             val actions = LinearLayout(this).apply { gravity = Gravity.END; orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, 0) }
             val edit = Button(this).apply { text = "✎ Editar"; styleButton(this, Color.rgb(219, 234, 254), Color.rgb(30, 64, 175)); setOnClickListener { showEditExpense(e) } }
-            val delete = Button(this).apply { text = "Excluir"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Excluir ${e.title} e os lançamentos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Excluir") { _, _ -> deleteExpenseEverywhere(e.seriesId); render() }.show() } }
+            val delete = Button(this).apply { text = "Excluir"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Excluir ${e.title} e os lançamentos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Excluir") { _, _ -> if (e.isRecurring) deleteRecurringFromMonthForward(e.seriesId, key()) else deleteExpenseEverywhere(e.seriesId); render() }.show() } }
             val paid = Button(this).apply {
                 text = if (e.isPaid) "PAGO ✓" else "✓ Pagar"
                 styleButton(this, if (e.isPaid) Color.rgb(187, 247, 208) else green, if (e.isPaid) green else Color.WHITE)
@@ -705,6 +705,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun deleteRecurringFromMonthForward(seriesId: String, fromMonth: String) {
+        val monthMap = prefs.all.keys.filter { monthKeyPattern.matches(it) }.associateWith { savedKey ->
+            expenses(savedKey.substring(5, 7).toInt(), savedKey.substring(0, 4).toInt())
+        }
+        val rewritten = FinanceMath.deleteRecurringFuture(monthMap, seriesId, fromMonth)
+        rewritten.forEach { (monthKey, rows) ->
+            if (monthMap[monthKey] != rows) {
+                save(rows, monthKey.substring(5, 7).toInt(), monthKey.substring(0, 4).toInt())
+            }
+        }
+        toast("Despesa recorrente excluída deste mês em diante. O histórico anterior foi preservado.")
+    }
+
     private fun deleteExpenseEverywhere(seriesId: String) {
         prefs.all.keys.filter { monthKeyPattern.matches(it) }.forEach { savedKey ->
             val savedYear = savedKey.substring(0, 4).toIntOrNull() ?: return@forEach
@@ -825,7 +838,8 @@ class MainActivity : Activity() {
                         totalAmount = o.optLong("totalAmount", installment * remaining),
                         installmentNumber = o.optInt("installmentNumber", 1), totalInstallments = o.optInt("totalInstallments", remaining),
                         isPaid = o.optBoolean("isPaid", false), isArrears = o.optBoolean("isArrears", false),
-                        purchaseDate = o.optString("purchaseDate", "${y}-${m.toString().padStart(2, '0')}-01")
+                        purchaseDate = o.optString("purchaseDate", "${y}-${m.toString().padStart(2, '0')}-01"),
+                        isRecurring = o.optBoolean("isRecurring", false)
                     )
                 }.getOrNull()
             }
