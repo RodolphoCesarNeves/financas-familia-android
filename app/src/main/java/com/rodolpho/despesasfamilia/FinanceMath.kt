@@ -198,13 +198,13 @@ object FinanceMath {
         val result = months.toMutableMap()
         months.keys.filter { it >= fromMonth }.forEach { monthKey ->
             val rows = months.getValue(monthKey)
-            val matching = rows.filter { it.seriesId == seriesId && it.isRecurring }
+            val matching = rows.filter { it.seriesId == seriesId }
             if (matching.isEmpty()) return@forEach
             val rewritten = if (!enabled) {
                 rows.filterNot { it.seriesId == seriesId && it.isRecurring && it.id != updated.id }
                     .map { if (it.id == updated.id) updated.copy(isRecurring = false) else it }
             } else rows.map { row ->
-                if (row.seriesId != seriesId || !row.isRecurring) row
+                if (row.seriesId != seriesId) row
                 else row.copy(
                     title = updated.title, amount = updated.amount, installmentAmount = updated.amount,
                     totalAmount = updated.amount, kind = updated.kind, payer = updated.payer,
