@@ -725,6 +725,21 @@ class FinanceMathTest {
         assertEquals(emptyList<Expense>(), stopped.getValue("2027-02"))
     }
 
+    @Test
+    fun recurringFilterShowsOnlyRecurringRowsWithoutMutatingSource() {
+        val recurring = expense("Compartilhada", 1_000).copy(id = "rec", isRecurring = true)
+        val regular = expense("Compartilhada", 2_000).copy(id = "regular", isRecurring = false)
+        val source = listOf(recurring, regular)
+
+        val filtered = FinanceMath.filterRecurringExpenses(source, true)
+        val all = FinanceMath.filterRecurringExpenses(source, false)
+
+        assertEquals(listOf("rec"), filtered.map { it.id })
+        assertEquals(listOf("rec", "regular"), all.map { it.id })
+        assertEquals(2, source.size)
+        assertEquals(false, source[1].isRecurring)
+    }
+
     private fun expense(
         kind: String,
         amount: Long,

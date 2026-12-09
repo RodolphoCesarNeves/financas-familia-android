@@ -499,6 +499,10 @@ object FinanceMath {
         }
     }
 
+    /** Presentation-only filter for recurring monthly expenses. */
+    fun filterRecurringExpenses(expenses: List<Expense>, onlyRecurring: Boolean): List<Expense> =
+        if (onlyRecurring) expenses.filter { it.isRecurring } else expenses.toList()
+
     /** Presentation-only category filter; blank categories are grouped as "Sem categoria". */
     fun filterExpensesByCategory(expenses: List<Expense>, category: String?): List<Expense> {
         val selected = category?.trim().orEmpty()
