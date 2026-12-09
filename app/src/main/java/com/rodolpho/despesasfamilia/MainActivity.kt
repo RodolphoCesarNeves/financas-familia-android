@@ -582,7 +582,7 @@ class MainActivity : Activity() {
         if (displayedExpenses.isEmpty() && visibleList.isNotEmpty()) {
             content.addView(label("Nenhuma despesa corresponde à busca: $expenseSearchQuery", 13f, muted), cardParams())
         }
-        FinanceMath.groupExpensesByUser(displayedExpenses).forEach { group ->
+        FinanceMath.groupExpensesByUser(displayedExpenses, selectedExpenseSortOrder).forEach { group ->
             val groupHeader = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
