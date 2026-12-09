@@ -55,7 +55,13 @@ data class PaymentTransition(
 
 data class BulkPaymentTransition(val updatedExpenses: List<Expense>, val nextMonthInstallments: List<Expense>)
 
-data class ExpenseConflict(val monthKey: String, val appExpense: Expense, val fileExpense: Expense) {
+data class ExpenseConflict(
+    val monthKey: String,
+    val appExpense: Expense,
+    val fileExpense: Expense,
+    val appExists: Boolean = true,
+    val fileExists: Boolean = true
+) {
     val key: String get() = "$monthKey|${appExpense.id}"
 }
 
@@ -293,10 +299,27 @@ object FinanceMath {
             val fileById = fileRows.associateBy { it.id }
             val result = linkedMapOf<String, Expense>()
             appRows.forEach { result[it.id] = it }
+            appRows.forEach { local ->
+                val remote = fileById[local.id]
+                if (remote == null) {
+                    val conflict = ExpenseConflict(month, local, local, appExists = true, fileExists = false)
+                    conflicts.add(conflict)
+                    when (choices[conflict.key]) {
+                        BackupConflictChoice.APP, null -> result[local.id] = local
+                        BackupConflictChoice.FILE -> result.remove(local.id)
+                    }
+                }
+            }
             fileRows.forEach { remote ->
                 val local = appById[remote.id]
-                if (local == null) result[remote.id] = remote
-                else if (local != remote) {
+                if (local == null) {
+                    val conflict = ExpenseConflict(month, remote, remote, appExists = false, fileExists = true)
+                    conflicts.add(conflict)
+                    when (choices[conflict.key]) {
+                        BackupConflictChoice.APP -> result.remove(remote.id)
+                        BackupConflictChoice.FILE, null -> result[remote.id] = remote
+                    }
+                } else if (local != remote) {
                     val conflict = ExpenseConflict(month, local, remote)
                     conflicts.add(conflict)
                     when (choices[conflict.key]) {
@@ -348,6 +371,14 @@ object FinanceMath {
             val parts = if (expense.totalInstallments > 1) " · ${expense.installmentNumber}/${expense.totalInstallments}" else ""
             add("${expense.title} · ${formatPurchaseDate(expense.purchaseDate)}$parts · $status")
         }
+    }
+
+    fun markExpenseUnpaid(expenses: List<Expense>, expenseId: String): List<Expense>? {
+        val rows = expenses.toMutableList()
+        val index = rows.indexOfFirst { it.id == expenseId }
+        if (index < 0 || !rows[index].isPaid) return null
+        rows[index] = rows[index].copy(isPaid = false)
+        return rows
     }
 
     fun markExpensePaid(expenses: List<Expense>, expenseId: String): PaymentTransition? {
