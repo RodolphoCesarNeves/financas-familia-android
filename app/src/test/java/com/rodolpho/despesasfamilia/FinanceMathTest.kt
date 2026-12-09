@@ -121,6 +121,14 @@ class FinanceMathTest {
     }
 
     @Test
+    fun groupedExpenseSortingIsAppliedInsideEachPayerGroup() {
+        val older = expense("Compartilhada", 900, payer = "Anny").copy(id = "older", title = "Zebra", purchaseDate = "2026-10-01")
+        val newer = expense("Compartilhada", 3_500, payer = "Anny").copy(id = "newer", title = "Mercado", purchaseDate = "2026-12-01")
+        val groups = FinanceMath.groupExpensesByUser(listOf(older, newer), "Maior valor")
+        assertEquals(listOf("newer", "older"), groups.single().expenses.map { it.id })
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
