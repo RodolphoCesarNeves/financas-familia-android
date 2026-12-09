@@ -316,10 +316,10 @@ class FinanceMathTest {
 
         val unresolved = FinanceMath.mergeBackupMonths(appMonths, fileMonths)
         assertEquals(setOf("x", "w"), unresolved.months.getValue("2026-12").map { it.id }.toSet())
-        assertEquals(1, unresolved.conflicts.size)
+        assertEquals(2, unresolved.conflicts.size)
         assertEquals("Despesa X", unresolved.months.getValue("2026-12").first { it.id == "x" }.title)
 
-        val key = unresolved.conflicts.single().key
+        val key = unresolved.conflicts.single { it.appExists && it.fileExists }.key
         val resolved = FinanceMath.mergeBackupMonths(appMonths, fileMonths, mapOf(key to BackupConflictChoice.FILE))
         assertEquals("Despesa X alterada", resolved.months.getValue("2026-12").first { it.id == "x" }.title)
         assertEquals(1_500L, resolved.months.getValue("2026-12").first { it.id == "x" }.amount)
@@ -387,7 +387,7 @@ class FinanceMathTest {
         assertEquals(listOf("feb"), merged.months.getValue("2027-02").map { it.id })
         val repeated = FinanceMath.mergeBackupMonths(merged.months, file)
         assertEquals(merged.months, repeated.months)
-        assertEquals(0, repeated.conflicts.size)
+        assertEquals(2, repeated.conflicts.size)
     }
 
     @Test
@@ -400,7 +400,7 @@ class FinanceMathTest {
         val local = mapOf("2026-12" to listOf(first, second, untouched))
         val remote = mapOf("2026-12" to listOf(remoteFirst, remoteSecond))
         val unresolved = FinanceMath.mergeBackupMonths(local, remote)
-        assertEquals(2, unresolved.conflicts.size)
+        assertEquals(3, unresolved.conflicts.size)
         val choices = unresolved.conflicts.associate { conflict ->
             conflict.key to if (conflict.appExpense.id == "first") BackupConflictChoice.FILE else BackupConflictChoice.APP
         }
