@@ -1058,7 +1058,7 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Foram encontradas ${initial.conflicts.size} diferenças")
                     .setMessage(
-                        "Você pode aplicar todas as alterações do arquivo JSON de uma vez ou revisar cada diferença.\\n\\n" +
+                        "Você pode aplicar todas as alterações do arquivo JSON de uma vez ou revisar cada diferença.\n\n" +
                             "Ao aceitar todas, o arquivo será tratado como a versão principal: alterações locais conflitantes serão substituídas e registros removidos do arquivo também serão removidos do app."
                     )
                     .setPositiveButton("Aceitar TODAS do arquivo") { _, _ ->
