@@ -71,6 +71,9 @@ Não há servidor próprio, banco remoto ou sincronização automática entre ap
 - Compartilhamento do PDF por URI de conteúdo com acesso temporário de leitura.
 - Nome de arquivo validado antes de disponibilizar o conteúdo.
 - Relatório respeita o filtro de usuário selecionado na tela.
+- Exportação mensal em CSV compatível com Excel e planilhas, com colunas de data, descrição, tipo, categoria, pagador, devedor, valor, parcela, situação, atraso e recorrência.
+- O CSV usa UTF-8 com BOM e separador `;` para facilitar a abertura em configurações brasileiras, escapa aspas e delimitadores e neutraliza textos que poderiam ser interpretados como fórmulas de planilha.
+- A exportação respeita o filtro de usuário selecionado e utiliza o seletor de documentos do Android para escolher onde salvar.
 
 ## Arquitetura
 
