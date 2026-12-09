@@ -558,6 +558,35 @@ class FinanceMathTest {
     }
 
     @Test
+    fun recurringBackupMetadataMustSurviveMergeWithoutFalseConflict() {
+        val recurring = expense("Compartilhada", 31_456).copy(
+            id = "health-plan", seriesId = "health-plan", isRecurring = true
+        )
+        val app = mapOf("2026-11" to listOf(recurring))
+        val file = mapOf("2026-11" to listOf(recurring.copy()))
+        val merged = FinanceMath.mergeBackupMonths(app, file)
+        assertEquals(0, merged.conflicts.size)
+        assertEquals(true, merged.months.getValue("2026-11").single().isRecurring)
+    }
+
+    @Test
+    fun deletingRecurringSeriesFromSelectedMonthPreservesHistoryAndRemovesAllLaterMonths() {
+        val december = expense("Compartilhada", 31_456).copy(id = "dec", seriesId = "health", isRecurring = true)
+        val january = december.copy(id = "jan")
+        val february = december.copy(id = "feb")
+        val months = mapOf(
+            "2026-12" to listOf(december),
+            "2027-01" to listOf(january),
+            "2027-02" to listOf(february)
+        )
+        val deleted = FinanceMath.deleteRecurringFuture(months, "health", "2027-01")
+        assertEquals(1, deleted.getValue("2026-12").size)
+        assertEquals(false, deleted.getValue("2026-12").single().isRecurring)
+        assertEquals(emptyList<Expense>(), deleted.getValue("2027-01"))
+        assertEquals(emptyList<Expense>(), deleted.getValue("2027-02"))
+    }
+
+    @Test
     fun recurringGenerationCarriesForwardMonthAfterMonthWithoutDuplicatingSeries() {
         val december = expense("Compartilhada", 1_990).copy(id = "dec", seriesId = "annual-plan", isRecurring = true)
         val january = FinanceMath.generateRecurringExpenses(listOf(december), emptyList(), java.time.LocalDate.parse("2027-01-01")).single()

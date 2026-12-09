@@ -200,11 +200,10 @@ object FinanceMath {
             val rows = months.getValue(monthKey)
             val matching = rows.filter { it.seriesId == seriesId }
             if (matching.isEmpty()) return@forEach
-            val rewritten = if (!enabled) {
-                rows.filterNot { it.seriesId == seriesId && it.isRecurring && it.id != updated.id }
-                    .map { if (it.id == updated.id) updated.copy(isRecurring = false) else it }
-            } else rows.map { row ->
+            val rewritten = rows.mapNotNull { row ->
                 if (row.seriesId != seriesId) row
+                else if (!enabled && row.id != updated.id) null
+                else if (!enabled) updated.copy(isRecurring = false)
                 else row.copy(
                     title = updated.title, amount = updated.amount, installmentAmount = updated.amount,
                     totalAmount = updated.amount, kind = updated.kind, payer = updated.payer,
@@ -213,7 +212,23 @@ object FinanceMath {
             }
             result[monthKey] = rewritten
         }
+        if (!enabled) {
+            months.keys.filter { it < fromMonth }.forEach { monthKey ->
+                result[monthKey] = months.getValue(monthKey).map { row ->
+                    if (row.seriesId == seriesId) row.copy(isRecurring = false) else row
+                }
+            }
+        }
         return result
+    }
+
+    /** Stops a recurring series from the selected month onward, preserving earlier expense rows. */
+    fun deleteRecurringFuture(
+        months: Map<String, List<Expense>>, seriesId: String, fromMonth: String
+    ): Map<String, List<Expense>> = months.mapValues { (monthKey, rows) ->
+        if (monthKey < fromMonth) rows.map { row ->
+            if (row.seriesId == seriesId) row.copy(isRecurring = false) else row
+        } else rows.filterNot { it.seriesId == seriesId }
     }
 
     /** Marks all visible unpaid rows as paid and prepares the next installment for each series. */
