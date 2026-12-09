@@ -326,6 +326,42 @@ class FinanceMathTest {
     }
 
     @Test
+    fun markExpenseUnpaidRevertsPaidStatusAndLeavesOtherRowsUnchanged() {
+        val paid = expense("Compartilhada", 2_000).copy(id = "paid", isPaid = true)
+        val open = expense("Filho", 1_000).copy(id = "open")
+        val reverted = FinanceMath.markExpenseUnpaid(listOf(paid, open), "paid")!!
+        assertEquals(false, reverted.first { it.id == "paid" }.isPaid)
+        assertEquals(open, reverted.first { it.id == "open" })
+        assertNull(FinanceMath.markExpenseUnpaid(listOf(open), "missing"))
+    }
+
+    @Test
+    fun backupMergeSurfacesRowsAddedOrDeletedOnOnlyOneSideAndHonorsChoice() {
+        val appOnly = expense("Compartilhada", 1_000).copy(id = "app-only")
+        val fileOnly = expense("Filho", 2_000).copy(id = "file-only")
+        val app = mapOf("2026-12" to listOf(appOnly))
+        val file = mapOf("2026-12" to listOf(fileOnly))
+        val unresolved = FinanceMath.mergeBackupMonths(app, file)
+        assertEquals(2, unresolved.conflicts.size)
+        assertEquals(setOf("app-only", "file-only"), unresolved.months.getValue("2026-12").map { it.id }.toSet())
+        val choices = unresolved.conflicts.associate { conflict ->
+            conflict.key to if (conflict.appExists) BackupConflictChoice.FILE else BackupConflictChoice.APP
+        }
+        val resolved = FinanceMath.mergeBackupMonths(app, file, choices)
+        assertEquals(emptyList<Expense>(), resolved.months.getValue("2026-12"))
+    }
+
+    @Test
+    fun backupMergeIdentifiesDeletedAppRowAsFileMissing() {
+        val row = expense("Compartilhada", 1_000).copy(id = "deleted-in-file")
+        val conflict = FinanceMath.mergeBackupMonths(
+            mapOf("2026-12" to listOf(row)), mapOf("2026-12" to emptyList())
+        ).conflicts.single()
+        assertEquals(true, conflict.appExists)
+        assertEquals(false, conflict.fileExists)
+    }
+
+    @Test
     fun reportSummaryIncludesPaidOpenRowsAndPurchaseDate() {
         val paid = expense("Filho", 1_250).copy(title = "Escola", isPaid = true, purchaseDate = "2026-12-04")
         val open = expense("Compartilhada", 3_000).copy(title = "Mercado", purchaseDate = "2026-12-03")
