@@ -37,6 +37,7 @@ class MainActivity : Activity() {
         private const val STATE_PAYMENT_STATUS_FILTER = "state_payment_status_filter"
         private const val STATE_EXPENSE_SORT_ORDER = "state_expense_sort_order"
         private const val STATE_EXPENSE_CATEGORY_FILTER = "state_expense_category_filter"
+        private const val STATE_ONLY_RECURRING_FILTER = "state_only_recurring_filter"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
     private var selectedPaymentStatus = "Todas"
     private var selectedExpenseSortOrder = "Ordem padrão"
     private var selectedExpenseCategory = "Todas"
+    private var onlyRecurringExpenses = false
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
@@ -70,6 +72,7 @@ class MainActivity : Activity() {
         selectedPaymentStatus = savedInstanceState?.getString(STATE_PAYMENT_STATUS_FILTER) ?: "Todas"
         selectedExpenseSortOrder = savedInstanceState?.getString(STATE_EXPENSE_SORT_ORDER) ?: "Ordem padrão"
         selectedExpenseCategory = savedInstanceState?.getString(STATE_EXPENSE_CATEGORY_FILTER) ?: "Todas"
+        onlyRecurringExpenses = savedInstanceState?.getBoolean(STATE_ONLY_RECURRING_FILTER) ?: false
         ensureRolloverThrough(month, year)
         render()
     }
@@ -80,6 +83,7 @@ class MainActivity : Activity() {
         outState.putString(STATE_PAYMENT_STATUS_FILTER, selectedPaymentStatus)
         outState.putString(STATE_EXPENSE_SORT_ORDER, selectedExpenseSortOrder)
         outState.putString(STATE_EXPENSE_CATEGORY_FILTER, selectedExpenseCategory)
+        outState.putBoolean(STATE_ONLY_RECURRING_FILTER, onlyRecurringExpenses)
         super.onSaveInstanceState(outState)
     }
 
@@ -326,6 +330,16 @@ class MainActivity : Activity() {
             }
         }
         filterCard.addView(paymentStatusSpinner)
+        val recurringOnlyCheck = CheckBox(this).apply {
+            text = "Mostrar somente despesas recorrentes"
+            textSize = 13f
+            setTextColor(ink)
+            isChecked = onlyRecurringExpenses
+            setOnCheckedChangeListener { _, checked ->
+                if (checked != onlyRecurringExpenses) { onlyRecurringExpenses = checked; render() }
+            }
+        }
+        filterCard.addView(recurringOnlyCheck)
         filterCard.addView(label("ORDENAR DESPESAS", 11f, muted, true))
         val sortOptions = arrayOf("Ordem padrão", "Maior valor", "Menor valor", "Descrição A–Z", "Mais recentes")
         val sortSpinner = Spinner(this).apply {
@@ -370,6 +384,7 @@ class MainActivity : Activity() {
                 selectedExpenseCategory = "Todas"
                 selectedPaymentStatus = "Todas"
                 selectedExpenseSortOrder = "Ordem padrão"
+                onlyRecurringExpenses = false
                 expenseSearchQuery = ""
                 render()
             }
@@ -610,7 +625,8 @@ class MainActivity : Activity() {
         val searchedExpenses = FinanceMath.searchExpenses(visibleList, expenseSearchQuery)
         val categoryFilteredExpenses = FinanceMath.filterExpensesByCategory(searchedExpenses, selectedExpenseCategory)
         val statusFilteredExpenses = FinanceMath.filterExpensesByPaymentStatus(categoryFilteredExpenses, selectedPaymentStatus)
-        val displayedExpenses = FinanceMath.sortExpenses(statusFilteredExpenses, selectedExpenseSortOrder)
+        val recurringFilteredExpenses = FinanceMath.filterRecurringExpenses(statusFilteredExpenses, onlyRecurringExpenses)
+        val displayedExpenses = FinanceMath.sortExpenses(recurringFilteredExpenses, selectedExpenseSortOrder)
         if (displayedExpenses.isEmpty() && visibleList.isNotEmpty()) {
             content.addView(label("Nenhuma despesa corresponde à busca: $expenseSearchQuery", 13f, muted), cardParams())
         }
