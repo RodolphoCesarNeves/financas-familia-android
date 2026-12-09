@@ -84,12 +84,10 @@ class MainActivity : Activity() {
             val (sourceMonth, sourceYear) = monthFromOrdinal(sourceOrdinal)
             val (nextMonth, nextYear) = monthFromOrdinal(sourceOrdinal + 1)
             val source = expenses(sourceMonth, sourceYear)
-            if (source.any { !it.isPaid }) {
-                val next = expenses(nextMonth, nextYear)
-                val rolled = FinanceMath.carryForwardUnpaid(source, next)
-                val recurring = FinanceMath.generateRecurringExpenses(source, rolled, LocalDate.of(nextYear, nextMonth, 1))
-                if (recurring != next) save(recurring, nextMonth, nextYear)
-            }
+            val next = expenses(nextMonth, nextYear)
+            val rolled = if (source.any { !it.isPaid }) FinanceMath.carryForwardUnpaid(source, next) else next
+            val recurring = FinanceMath.generateRecurringExpenses(source, rolled, LocalDate.of(nextYear, nextMonth, 1))
+            if (recurring != next) save(recurring, nextMonth, nextYear)
             sourceOrdinal++
         }
     }
