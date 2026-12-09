@@ -428,7 +428,7 @@ object FinanceMath {
     }
 
     /** Groups the supplied (already filtered) expenses by payer, or debtor for third-party rows. */
-    fun groupExpensesByUser(expenses: List<Expense>): List<ExpenseGroup> {
+    fun groupExpensesByUser(expenses: List<Expense>, sortOrder: String? = null): List<ExpenseGroup> {
         val grouped = linkedMapOf<String, Pair<String, MutableList<Expense>>>()
         expenses.forEach { expense ->
             val title = if (expense.kind == "Terceiro") {
@@ -441,7 +441,7 @@ object FinanceMath {
             entry.second.add(expense)
         }
         return grouped.values.map { (title, rows) ->
-            ExpenseGroup(title, rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }))
+            ExpenseGroup(title, if (sortOrder == null || sortOrder == "Ordem padrão") rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }) else sortExpenses(rows, sortOrder))
         }.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
@@ -485,6 +485,17 @@ object FinanceMath {
                 if (expense.isArrears) "atraso vencido" else ""
             ).joinToString(" "))
             terms.all(haystack::contains)
+        }
+    }
+
+    /** Sorts only the displayed projection; the original expense list remains unchanged. */
+    fun sortExpenses(expenses: List<Expense>, order: String?): List<Expense> {
+        return when (order?.trim()) {
+            "Maior valor" -> expenses.sortedWith(compareByDescending<Expense> { it.amount }.thenBy { it.title.lowercase(Locale.ROOT) })
+            "Menor valor" -> expenses.sortedWith(compareBy<Expense> { it.amount }.thenBy { it.title.lowercase(Locale.ROOT) })
+            "Descrição A–Z" -> expenses.sortedWith(compareBy<Expense> { it.title.lowercase(Locale.ROOT) }.thenByDescending { it.purchaseDate })
+            "Mais recentes" -> expenses.sortedWith(compareByDescending<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) })
+            else -> expenses.toList()
         }
     }
 

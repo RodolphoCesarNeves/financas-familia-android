@@ -35,6 +35,7 @@ class MainActivity : Activity() {
         private const val STATE_SELECTED_USER_FILTER = "state_selected_user_filter"
         private const val STATE_EXPENSE_SEARCH = "state_expense_search"
         private const val STATE_PAYMENT_STATUS_FILTER = "state_payment_status_filter"
+        private const val STATE_EXPENSE_SORT_ORDER = "state_expense_sort_order"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -56,6 +57,7 @@ class MainActivity : Activity() {
     private var selectedUserFilter = "Todos"
     private var expenseSearchQuery = ""
     private var selectedPaymentStatus = "Todas"
+    private var selectedExpenseSortOrder = "Ordem padrão"
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
@@ -64,6 +66,7 @@ class MainActivity : Activity() {
         selectedUserFilter = savedInstanceState?.getString(STATE_SELECTED_USER_FILTER) ?: "Todos"
         expenseSearchQuery = savedInstanceState?.getString(STATE_EXPENSE_SEARCH).orEmpty()
         selectedPaymentStatus = savedInstanceState?.getString(STATE_PAYMENT_STATUS_FILTER) ?: "Todas"
+        selectedExpenseSortOrder = savedInstanceState?.getString(STATE_EXPENSE_SORT_ORDER) ?: "Ordem padrão"
         ensureRolloverThrough(month, year)
         render()
     }
@@ -72,6 +75,7 @@ class MainActivity : Activity() {
         outState.putString(STATE_SELECTED_USER_FILTER, selectedUserFilter)
         outState.putString(STATE_EXPENSE_SEARCH, expenseSearchQuery)
         outState.putString(STATE_PAYMENT_STATUS_FILTER, selectedPaymentStatus)
+        outState.putString(STATE_EXPENSE_SORT_ORDER, selectedExpenseSortOrder)
         super.onSaveInstanceState(outState)
     }
 
@@ -303,6 +307,21 @@ class MainActivity : Activity() {
             }
         }
         filterCard.addView(paymentStatusSpinner)
+        filterCard.addView(label("ORDENAR DESPESAS", 11f, muted, true))
+        val sortOptions = arrayOf("Ordem padrão", "Maior valor", "Menor valor", "Descrição A–Z", "Mais recentes")
+        val sortSpinner = Spinner(this).apply {
+            adapter = this@MainActivity.adapter(sortOptions)
+            setSelection(sortOptions.indexOf(selectedExpenseSortOrder).coerceAtLeast(0))
+            minimumHeight = dp(46)
+        }
+        sortSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = sortOptions.getOrNull(position) ?: "Ordem padrão"
+                if (chosen != selectedExpenseSortOrder) { selectedExpenseSortOrder = chosen; render() }
+            }
+        }
+        filterCard.addView(sortSpinner)
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val searchInput = EditText(this).apply {
             hint = "Buscar descrição, categoria, pessoa ou status"
@@ -558,11 +577,12 @@ class MainActivity : Activity() {
             content.addView(empty, cardParams())
         }
         val searchedExpenses = FinanceMath.searchExpenses(visibleList, expenseSearchQuery)
-        val displayedExpenses = FinanceMath.filterExpensesByPaymentStatus(searchedExpenses, selectedPaymentStatus)
+        val statusFilteredExpenses = FinanceMath.filterExpensesByPaymentStatus(searchedExpenses, selectedPaymentStatus)
+        val displayedExpenses = FinanceMath.sortExpenses(statusFilteredExpenses, selectedExpenseSortOrder)
         if (displayedExpenses.isEmpty() && visibleList.isNotEmpty()) {
             content.addView(label("Nenhuma despesa corresponde à busca: $expenseSearchQuery", 13f, muted), cardParams())
         }
-        FinanceMath.groupExpensesByUser(displayedExpenses).forEach { group ->
+        FinanceMath.groupExpensesByUser(displayedExpenses, selectedExpenseSortOrder).forEach { group ->
             val groupHeader = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
