@@ -499,6 +499,15 @@ object FinanceMath {
         }
     }
 
+    /** Presentation-only category filter; blank categories are grouped as "Sem categoria". */
+    fun filterExpensesByCategory(expenses: List<Expense>, category: String?): List<Expense> {
+        val selected = category?.trim().orEmpty()
+        if (selected.isBlank() || selected.equals("Todas", ignoreCase = true)) return expenses.toList()
+        return expenses.filter { expense ->
+            (expense.category.trim().ifBlank { "Sem categoria" }).equals(selected, ignoreCase = true)
+        }
+    }
+
     /** Presentation-only status filter; it never mutates or removes persisted expenses. */
     fun filterExpensesByPaymentStatus(expenses: List<Expense>, status: String?): List<Expense> {
         return when (status?.trim()?.lowercase(Locale.ROOT)) {
