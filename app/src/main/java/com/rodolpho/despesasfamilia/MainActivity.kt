@@ -362,6 +362,18 @@ class MainActivity : Activity() {
             setOnClickListener { expenseSearchQuery = ""; render() }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
         filterCard.addView(searchRow)
+        filterCard.addView(Button(this).apply {
+            text = "↺  Limpar todos os filtros"
+            styleButton(this, greenLight, green)
+            setOnClickListener {
+                selectedUserFilter = "Todos"
+                selectedExpenseCategory = "Todas"
+                selectedPaymentStatus = "Todas"
+                selectedExpenseSortOrder = "Ordem padrão"
+                expenseSearchQuery = ""
+                render()
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         content.addView(filterCard, cardParams())
 
         val totals = FinanceMath.debtTotals(visibleList)
