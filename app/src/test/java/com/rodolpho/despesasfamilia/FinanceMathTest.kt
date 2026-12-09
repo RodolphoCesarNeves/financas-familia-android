@@ -821,6 +821,35 @@ class FinanceMathTest {
     }
 
     @Test
+    fun csvExportNeutralizesFormulaMarkersAfterLeadingWhitespaceAndEscapesDelimiters() {
+        val row = expense("Compartilhada", 2_500).copy(
+            title = " \t=HYPERLINK(\"https://example.invalid\")",
+            category = "Casa; \"reforma\""
+        )
+        val csv = FinanceMath.expensesCsv("2026-12", listOf(row))
+
+        assertEquals(true, csv.contains("\"' \t=HYPERLINK(\"\"https://example.invalid\"\")\""))
+        assertEquals(true, csv.contains("\"Casa; \"\"reforma\"\"\""))
+    }
+
+    @Test
+    fun pdfAndCsvUseTheSameUserFilteredExpenseProjection() {
+        val rows = listOf(
+            expense("Compartilhada", 2_000, payer = "Rodolpho").copy(id = "rod", title = "Conta Rodolpho"),
+            expense("Filho", 1_000, payer = "Anny").copy(id = "anny", title = "Conta Anny"),
+            expense("Terceiro", 500, debtor = "Maya").copy(id = "maya", title = "Conta Maya")
+        )
+        val filtered = FinanceMath.filterExpensesByUser(rows, "Anny")
+        val pdfRows = FinanceMath.reportRows(filtered)
+        val csv = FinanceMath.expensesCsv("2026-12", filtered)
+
+        assertEquals(listOf("anny"), pdfRows.map { it.expenseId })
+        assertEquals(true, csv.contains("Conta Anny"))
+        assertEquals(false, csv.contains("Conta Rodolpho"))
+        assertEquals(false, csv.contains("Conta Maya"))
+    }
+
+    @Test
     fun csvExportRejectsInvalidMonthKey() {
         assertEquals(false, runCatching { FinanceMath.expensesCsv("2026-13", emptyList()) }.isSuccess)
     }
