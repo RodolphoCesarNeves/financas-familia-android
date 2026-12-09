@@ -36,6 +36,7 @@ class MainActivity : Activity() {
         private const val STATE_EXPENSE_SEARCH = "state_expense_search"
         private const val STATE_PAYMENT_STATUS_FILTER = "state_payment_status_filter"
         private const val STATE_EXPENSE_SORT_ORDER = "state_expense_sort_order"
+        private const val STATE_EXPENSE_CATEGORY_FILTER = "state_expense_category_filter"
     }
     private val green = Color.rgb(20, 83, 45)
     private val greenLight = Color.rgb(220, 252, 231)
@@ -58,6 +59,7 @@ class MainActivity : Activity() {
     private var expenseSearchQuery = ""
     private var selectedPaymentStatus = "Todas"
     private var selectedExpenseSortOrder = "Ordem padrão"
+    private var selectedExpenseCategory = "Todas"
     private lateinit var content: LinearLayout
     private var pendingReport: ByteArray? = null
 
@@ -67,6 +69,7 @@ class MainActivity : Activity() {
         expenseSearchQuery = savedInstanceState?.getString(STATE_EXPENSE_SEARCH).orEmpty()
         selectedPaymentStatus = savedInstanceState?.getString(STATE_PAYMENT_STATUS_FILTER) ?: "Todas"
         selectedExpenseSortOrder = savedInstanceState?.getString(STATE_EXPENSE_SORT_ORDER) ?: "Ordem padrão"
+        selectedExpenseCategory = savedInstanceState?.getString(STATE_EXPENSE_CATEGORY_FILTER) ?: "Todas"
         ensureRolloverThrough(month, year)
         render()
     }
@@ -76,6 +79,7 @@ class MainActivity : Activity() {
         outState.putString(STATE_EXPENSE_SEARCH, expenseSearchQuery)
         outState.putString(STATE_PAYMENT_STATUS_FILTER, selectedPaymentStatus)
         outState.putString(STATE_EXPENSE_SORT_ORDER, selectedExpenseSortOrder)
+        outState.putString(STATE_EXPENSE_CATEGORY_FILTER, selectedExpenseCategory)
         super.onSaveInstanceState(outState)
     }
 
@@ -292,6 +296,21 @@ class MainActivity : Activity() {
             }
         }
         filterCard.addView(userFilterSpinner)
+        filterCard.addView(label("CATEGORIA", 11f, muted, true))
+        val categoryOptions = (listOf("Todas") + categories().sortedBy { it.lowercase(Locale.ROOT) } + "Sem categoria").distinctBy { it.lowercase(Locale.ROOT) }.toTypedArray()
+        val categorySpinner = Spinner(this).apply {
+            adapter = this@MainActivity.adapter(categoryOptions)
+            setSelection(categoryOptions.indexOfFirst { it.equals(selectedExpenseCategory, ignoreCase = true) }.coerceAtLeast(0))
+            minimumHeight = dp(46)
+        }
+        categorySpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = categoryOptions.getOrNull(position) ?: "Todas"
+                if (chosen != selectedExpenseCategory) { selectedExpenseCategory = chosen; render() }
+            }
+        }
+        filterCard.addView(categorySpinner)
         filterCard.addView(label("SITUAÇÃO DO PAGAMENTO", 11f, muted, true))
         val paymentStatusOptions = arrayOf("Todas", "Pagas", "Pendentes", "Em atraso")
         val paymentStatusSpinner = Spinner(this).apply {
@@ -577,7 +596,8 @@ class MainActivity : Activity() {
             content.addView(empty, cardParams())
         }
         val searchedExpenses = FinanceMath.searchExpenses(visibleList, expenseSearchQuery)
-        val statusFilteredExpenses = FinanceMath.filterExpensesByPaymentStatus(searchedExpenses, selectedPaymentStatus)
+        val categoryFilteredExpenses = FinanceMath.filterExpensesByCategory(searchedExpenses, selectedExpenseCategory)
+        val statusFilteredExpenses = FinanceMath.filterExpensesByPaymentStatus(categoryFilteredExpenses, selectedPaymentStatus)
         val displayedExpenses = FinanceMath.sortExpenses(statusFilteredExpenses, selectedExpenseSortOrder)
         if (displayedExpenses.isEmpty() && visibleList.isNotEmpty()) {
             content.addView(label("Nenhuma despesa corresponde à busca: $expenseSearchQuery", 13f, muted), cardParams())

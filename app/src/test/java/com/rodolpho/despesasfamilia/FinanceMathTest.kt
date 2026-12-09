@@ -129,6 +129,19 @@ class FinanceMathTest {
     }
 
     @Test
+    fun categoryFilterMatchesIgnoringCaseAndKeepsUncategorizedRowsSelectable() {
+        val food = expense("Compartilhada", 100).copy(id = "food", category = "Alimentação")
+        val health = expense("Compartilhada", 200).copy(id = "health", category = "Saúde")
+        val blank = expense("Compartilhada", 300).copy(id = "blank", category = " ")
+        val rows = listOf(food, health, blank)
+        assertEquals(listOf("food"), FinanceMath.filterExpensesByCategory(rows, "alimentação").map { it.id })
+        assertEquals(listOf("blank"), FinanceMath.filterExpensesByCategory(rows, "Sem categoria").map { it.id })
+        assertEquals(rows, FinanceMath.filterExpensesByCategory(rows, "Todas"))
+        assertEquals(rows, FinanceMath.filterExpensesByCategory(rows, null))
+        assertEquals(listOf("food", "health", "blank"), rows.map { it.id })
+    }
+
+    @Test
     fun backupParserRecognizesOnlyKnownBackupKeysOrExplicitSchema() {
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("schemaVersion")))
         assertEquals(true, FinanceMath.hasRecognizedBackupKeys(setOf("2026-12")))
