@@ -558,6 +558,16 @@ class FinanceMathTest {
     }
 
     @Test
+    fun enablingRecurrenceWhileEditingAnExistingOneTimeExpenseUpdatesSelectedMonth() {
+        val oneTime = expense("Compartilhada", 2_000).copy(id = "once", seriesId = "once", title = "Plano")
+        val updated = oneTime.copy(amount = 2_500, title = "Plano mensal", isRecurring = true)
+        val result = FinanceMath.updateRecurringFuture(mapOf("2027-01" to listOf(oneTime)), "once", "2027-01", updated, true)
+        assertEquals(true, result.getValue("2027-01").single().isRecurring)
+        assertEquals(2_500L, result.getValue("2027-01").single().amount)
+        assertEquals("Plano mensal", result.getValue("2027-01").single().title)
+    }
+
+    @Test
     fun disablingRecurringStopsFutureRowsButKeepsSelectedMonthAndPast() {
         val past = expense("Compartilhada", 1_000).copy(id = "dec", seriesId = "sub", isRecurring = true)
         val current = past.copy(id = "jan")
