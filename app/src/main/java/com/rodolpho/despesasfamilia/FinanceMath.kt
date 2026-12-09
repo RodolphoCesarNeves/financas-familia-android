@@ -428,7 +428,7 @@ object FinanceMath {
     }
 
     /** Groups the supplied (already filtered) expenses by payer, or debtor for third-party rows. */
-    fun groupExpensesByUser(expenses: List<Expense>): List<ExpenseGroup> {
+    fun groupExpensesByUser(expenses: List<Expense>, sortOrder: String? = null): List<ExpenseGroup> {
         val grouped = linkedMapOf<String, Pair<String, MutableList<Expense>>>()
         expenses.forEach { expense ->
             val title = if (expense.kind == "Terceiro") {
@@ -441,7 +441,7 @@ object FinanceMath {
             entry.second.add(expense)
         }
         return grouped.values.map { (title, rows) ->
-            ExpenseGroup(title, rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }))
+            ExpenseGroup(title, if (sortOrder == null || sortOrder == "Ordem padrão") rows.sortedWith(compareBy<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) }) else sortExpenses(rows, sortOrder))
         }.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
