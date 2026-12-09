@@ -552,10 +552,9 @@ class MainActivity : Activity() {
             val edit = Button(this).apply { text = "✎ Editar"; styleButton(this, Color.rgb(219, 234, 254), Color.rgb(30, 64, 175)); setOnClickListener { showEditExpense(e) } }
             val delete = Button(this).apply { text = "Excluir"; styleButton(this, redLight, red); setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage("Excluir ${e.title} e os lançamentos relacionados?").setNegativeButton("Cancelar", null).setPositiveButton("Excluir") { _, _ -> if (e.isRecurring) deleteRecurringFromMonthForward(e.seriesId, key()) else deleteExpenseEverywhere(e.seriesId); render() }.show() } }
             val paid = Button(this).apply {
-                text = if (e.isPaid) "PAGO ✓" else "✓ Pagar"
-                styleButton(this, if (e.isPaid) Color.rgb(187, 247, 208) else green, if (e.isPaid) green else Color.WHITE)
-                isEnabled = !e.isPaid
-                setOnClickListener { markPaid(e) }
+                text = if (e.isPaid) "↶ Reverter" else "✓ Pagar"
+                styleButton(this, if (e.isPaid) Color.rgb(254, 243, 199) else green, if (e.isPaid) Color.rgb(146, 64, 14) else Color.WHITE)
+                setOnClickListener { if (e.isPaid) undoPaid(e) else markPaid(e) }
             }
             actions.addView(edit, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
             actions.addView(delete, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = dp(4) })
@@ -617,6 +616,10 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0) }
         val title = EditText(this).apply { setText(expense.title); hint = "Descrição"; isSingleLine = true; styleField(this) }
         val amount = EditText(this).apply { setText("%.2f".format(Locale("pt", "BR"), expense.totalAmount / 100.0)); hint = "Valor total em R$"; inputType = 8194; isSingleLine = true; styleField(this) }
+        val category = AutoCompleteTextView(this).apply {
+            setText(expense.category, false); hint = "Categoria"; isSingleLine = true; threshold = 1; styleField(this)
+            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, categories()))
+        }
         val parts = EditText(this).apply { setText(expense.totalInstallments.toString()); hint = "Número total de parcelas"; inputType = 2; isSingleLine = true; styleField(this); isEnabled = !expense.isRecurring }
         val recurring = CheckBox(this).apply { text = "Despesa recorrente (repetir mensalmente)"; setTextColor(ink); textSize = 14f; isChecked = expense.isRecurring }
         recurring.setOnCheckedChangeListener { _, checked -> parts.isEnabled = !checked; if (checked) parts.setText("1") }
@@ -627,7 +630,7 @@ class MainActivity : Activity() {
             styleButton(this, Color.rgb(239, 246, 255), Color.rgb(30, 64, 175))
             setOnClickListener { showDatePicker(newDate) { chosen -> newDate = chosen; text = "📅 ${FinanceMath.formatPurchaseDate(chosen.toString())}" } }
         }
-        listOf(title, amount, parts, recurring, dateButton).forEach { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
+        listOf(title, amount, category, parts, recurring, dateButton).forEach { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
         AlertDialog.Builder(this).setTitle("Editar despesa").setView(box)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Salvar") { _, _ ->
@@ -638,14 +641,16 @@ class MainActivity : Activity() {
                     toast("Informe descrição, valor e parcelas válidos. O total de parcelas não pode ser menor que a parcela atual.")
                     return@setPositiveButton
                 }
-                if (expense.isRecurring || recurring.isChecked) editRecurringExpense(expense, newTitle, total, recurring.isChecked)
-                else editExpenseSeries(expense, newTitle, total, count, newDate.toString())
+                val newCategory = category.text.toString().trim()
+                rememberCategory(newCategory)
+                if (expense.isRecurring || recurring.isChecked) editRecurringExpense(expense, newTitle, total, newCategory, recurring.isChecked)
+                else editExpenseSeries(expense, newTitle, total, count, newDate.toString(), newCategory)
             }.show()
     }
 
-    private fun editRecurringExpense(expense: Expense, title: String, amountCents: Long, enabled: Boolean) {
+    private fun editRecurringExpense(expense: Expense, title: String, amountCents: Long, category: String, enabled: Boolean) {
         val currentKey = key()
-        val updated = expense.copy(title = title, amount = amountCents, installmentAmount = amountCents,
+        val updated = expense.copy(title = title, category = category, amount = amountCents, installmentAmount = amountCents,
             totalAmount = amountCents, remaining = 1, installmentNumber = 1, totalInstallments = 1, isRecurring = enabled)
         val monthMap = prefs.all.keys.filter { monthKeyPattern.matches(it) }.associateWith { savedKey ->
             expenses(savedKey.substring(5, 7).toInt(), savedKey.substring(0, 4).toInt())
@@ -661,7 +666,7 @@ class MainActivity : Activity() {
         toast(if (enabled) "Despesa recorrente atualizada a partir deste mês." else "Recorrência desativada. Os meses anteriores foram preservados.")
     }
 
-    private fun editExpenseSeries(expense: Expense, title: String, totalCents: Long, count: Int, purchaseDate: String) {
+    private fun editExpenseSeries(expense: Expense, title: String, totalCents: Long, count: Int, purchaseDate: String, category: String) {
         val monthKeys = prefs.all.keys.filter { monthKeyPattern.matches(it) }.sorted()
         monthKeys.forEach { monthKey ->
             val savedYear = monthKey.substring(0, 4).toInt()
@@ -673,14 +678,14 @@ class MainActivity : Activity() {
                 rows.map { row ->
                     if (monthKey == key() && row.id == expense.id) {
                         val installmentValue = FinanceMath.installmentAmount(totalCents, count, expense.installmentNumber)
-                        row.copy(title = title, totalAmount = totalCents, amount = installmentValue, installmentAmount = installmentValue, totalInstallments = count, remaining = 0, purchaseDate = purchaseDate)
+                        row.copy(title = title, category = category, totalAmount = totalCents, amount = installmentValue, installmentAmount = installmentValue, totalInstallments = count, remaining = 0, purchaseDate = purchaseDate)
                     } else row
                 }
             } else {
                 val clipped = rows.filterNot { it.seriesId == expense.seriesId && !it.isPaid && it.installmentNumber > count }
                 val target = clipped.firstOrNull { it.seriesId == expense.seriesId && !it.isPaid && it.installmentNumber >= expense.installmentNumber }
                 if (target == null) clipped else FinanceMath.editInstallmentSeries(clipped, target.id, title, totalCents, count)
-                    ?.map { row -> if (row.seriesId == expense.seriesId && !row.isPaid && row.installmentNumber >= expense.installmentNumber) row.copy(purchaseDate = purchaseDate) else row }
+                    ?.map { row -> if (row.seriesId == expense.seriesId && !row.isPaid && row.installmentNumber >= expense.installmentNumber) row.copy(purchaseDate = purchaseDate, category = category) else row }
                     ?: rows
             }
             if (rewritten != rows) save(rewritten, savedMonth, savedYear)
@@ -726,6 +731,22 @@ class MainActivity : Activity() {
             val remainingRows = rows.filterNot { it.seriesId == seriesId }
             if (remainingRows.size != rows.size) save(remainingRows, savedMonth, savedYear)
         }
+    }
+
+    private fun undoPaid(e: Expense) {
+        if (!e.isPaid) return
+        val updated = FinanceMath.markExpenseUnpaid(expenses(), e.id) ?: return
+        save(updated)
+        if (e.totalInstallments > e.installmentNumber) {
+            val c = Calendar.getInstance().apply { set(year, month - 1, 1); add(Calendar.MONTH, 1) }
+            val nextMonth = c.get(Calendar.MONTH) + 1
+            val nextYear = c.get(Calendar.YEAR)
+            val next = expenses(nextMonth, nextYear)
+            val removed = next.removeAll { it.seriesId == e.seriesId && it.installmentNumber == e.installmentNumber + 1 && !it.isPaid }
+            if (removed) save(next, nextMonth, nextYear)
+        }
+        toast("Pagamento revertido. A despesa voltou para pendente.")
+        render()
     }
 
     private fun markPaid(e: Expense) {
@@ -899,10 +920,17 @@ class MainActivity : Activity() {
                     return
                 }
                 val conflict = initial.conflicts[index]
-                AlertDialog.Builder(this).setTitle("Despesa alterada nos dois locais")
-                    .setMessage("${conflict.appExpense.title}\n\nNo app: ${money(conflict.appExpense.amount)}\nNo arquivo: ${money(conflict.fileExpense.amount)}\n\nQual versão deseja manter?")
-                    .setPositiveButton("Manter app") { _, _ -> choices[conflict.key] = BackupConflictChoice.APP; resolveAt(index + 1) }
-                    .setNegativeButton("Usar arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
+                val appVersion = if (conflict.appExists) "No app: ${money(conflict.appExpense.amount)} · ${conflict.appExpense.title}" else "No app: registro removido"
+                val fileVersion = if (conflict.fileExists) "No arquivo: ${money(conflict.fileExpense.amount)} · ${conflict.fileExpense.title}" else "No arquivo: registro removido"
+                val changeType = when {
+                    !conflict.appExists -> "Registro existe somente no arquivo"
+                    !conflict.fileExists -> "Registro existe somente no app"
+                    else -> "Registro alterado nos dois locais"
+                }
+                AlertDialog.Builder(this).setTitle("Diferença encontrada na sincronização")
+                    .setMessage("${conflict.appExpense.title}\n$changeType\n\n$appVersion\n$fileVersion\n\nQual versão deseja manter?")
+                    .setPositiveButton(if (conflict.appExists) "Manter app" else "Remover do app") { _, _ -> choices[conflict.key] = BackupConflictChoice.APP; resolveAt(index + 1) }
+                    .setNegativeButton(if (conflict.fileExists) "Usar arquivo" else "Remover do arquivo") { _, _ -> choices[conflict.key] = BackupConflictChoice.FILE; resolveAt(index + 1) }
                     .setNeutralButton("Cancelar sincronização", null).show()
             }
             resolveAt(0)
