@@ -558,6 +558,17 @@ class FinanceMathTest {
     }
 
     @Test
+    fun recurringGenerationCarriesForwardMonthAfterMonthWithoutDuplicatingSeries() {
+        val december = expense("Compartilhada", 1_990).copy(id = "dec", seriesId = "annual-plan", isRecurring = true)
+        val january = FinanceMath.generateRecurringExpenses(listOf(december), emptyList(), java.time.LocalDate.parse("2027-01-01")).single()
+        val february = FinanceMath.generateRecurringExpenses(listOf(january), emptyList(), java.time.LocalDate.parse("2027-02-01")).single()
+        assertEquals("annual-plan", january.seriesId)
+        assertEquals("annual-plan", february.seriesId)
+        assertEquals(1_990L, february.amount)
+        assertNotEquals(january.id, february.id)
+    }
+
+    @Test
     fun enablingRecurrenceWhileEditingAnExistingOneTimeExpenseUpdatesSelectedMonth() {
         val oneTime = expense("Compartilhada", 2_000).copy(id = "once", seriesId = "once", title = "Plano")
         val updated = oneTime.copy(amount = 2_500, title = "Plano mensal", isRecurring = true)
