@@ -488,6 +488,17 @@ object FinanceMath {
         }
     }
 
+    /** Sorts only the displayed projection; the original expense list remains unchanged. */
+    fun sortExpenses(expenses: List<Expense>, order: String?): List<Expense> {
+        return when (order?.trim()) {
+            "Maior valor" -> expenses.sortedWith(compareByDescending<Expense> { it.amount }.thenBy { it.title.lowercase(Locale.ROOT) })
+            "Menor valor" -> expenses.sortedWith(compareBy<Expense> { it.amount }.thenBy { it.title.lowercase(Locale.ROOT) })
+            "Descrição A–Z" -> expenses.sortedWith(compareBy<Expense> { it.title.lowercase(Locale.ROOT) }.thenByDescending { it.purchaseDate })
+            "Mais recentes" -> expenses.sortedWith(compareByDescending<Expense> { it.purchaseDate }.thenBy { it.title.lowercase(Locale.ROOT) })
+            else -> expenses.toList()
+        }
+    }
+
     /** Presentation-only status filter; it never mutates or removes persisted expenses. */
     fun filterExpensesByPaymentStatus(expenses: List<Expense>, status: String?): List<Expense> {
         return when (status?.trim()?.lowercase(Locale.ROOT)) {
