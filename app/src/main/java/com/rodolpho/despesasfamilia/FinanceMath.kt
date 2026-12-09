@@ -475,8 +475,8 @@ object FinanceMath {
         val raw = query?.trim().orEmpty()
         if (raw.isBlank()) return expenses.toList()
         fun normalize(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\\\p{Mn}+"), "")
-        val terms = normalize(raw).split(Regex("\\\\s+")).filter(String::isNotBlank)
+            .replace(Regex("\\p{Mn}+"), "")
+        val terms = normalize(raw).split(Regex("\\s+")).filter(String::isNotBlank)
         return expenses.filter { expense ->
             val haystack = normalize(listOf(
                 expense.title, expense.category, expense.kind, expense.payer, expense.debtor,
